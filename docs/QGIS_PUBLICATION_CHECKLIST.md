@@ -22,6 +22,13 @@ References (official QGIS documentation):
 
 ## Stage 2 — code and regression review
 
+See [technical audit of 2026-12-18](TECHNICAL_AUDIT_2026-12-18.md) for evidence and pending blockers.
+
+- [x] Initial static inventory and syntax check of all original Python modules.
+- [x] Shared LAS record bounds validation, offline bundled JavaScript and safe viewer JSON; 19 headless synthetic tests passed.
+- [x] Verified both vendored JavaScript blobs against upstream r147, included the MIT notice and replaced the empty icon with a readable provisional PNG.
+- [ ] Validate the above fixes in a clean QGIS installation and in a browser with the bundled libraries.
+
 - [ ] Inventory plugin source, data files, vendored libraries and license notices.
 - [ ] Audit imports, error handling, path handling, temporary files, external calls, and private-data exposure.
 - [ ] Review geometry/CRS/unit checks; never assign an assumed CRS without explicit user confirmation.

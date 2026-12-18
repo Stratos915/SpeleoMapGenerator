@@ -40,7 +40,7 @@ Open the SpeleoMap Generator submenu under Plugins. Use **Generate Cave Map** to
 
 Report reproducible issues in [GitHub Issues](https://github.com/Stratos915/SpeleoMapGenerator/issues), including QGIS version, operating system and a minimal shareable example. Do not upload sensitive cave coordinates or private survey data.
 
-GNU General Public License v2 or later; see [LICENSE](LICENSE). The vendored three.js and OrbitControls library files are distributed under their MIT license (verify notices when packaging).
+GNU General Public License v2 or later; see [LICENSE](LICENSE). The vendored three.js and OrbitControls library files are distributed under their [MIT license](SpeleoMapGenerator/vendor/LICENSE-threejs). The preparation branch uses these bundled scripts only for 3D HTML generation.
 
 Author: Stratos Diakatos Arvanitis.
 

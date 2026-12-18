@@ -3,20 +3,18 @@
 
 - write_viewer(): visualizzatore 3D in un unico file HTML (nuvola colorata, asse, stazioni,
   ingressi) con percorso della camera lungo l'asse. Funziona anche senza Internet:
-  three.js viene scaricato una volta e conservato nella cartella vendor/ del plugin.
+  three.js e OrbitControls sono inclusi nella cartella vendor/ del plugin.
 - layers_3d(): layer dell'asse e delle stazioni con la quota (Z), per la vista 3D di QGIS.
 """
 import os
 import json
 import base64
-import struct
+import re
 
 import numpy as np
 
 THREE_VER = "0.147.0"
-_CDN = "https://cdn.jsdelivr.net/npm/three@%s/" % THREE_VER
-_VENDOR = (("three.min.js", "build/three.min.js"),
-           ("OrbitControls.js", "examples/js/controls/OrbitControls.js"))
+_VENDOR = ("three.min.js", "OrbitControls.js")
 
 
 def _vendor_dir():
@@ -24,27 +22,13 @@ def _vendor_dir():
 
 
 def _three_sources():
-    """Codice di three.js e OrbitControls: dalla cartella vendor/, altrimenti scaricato e salvato.
-    Restituisce (lista_codici, inline). Se non c'e' rete torna ai link CDN (inline=False)."""
-    vd = _vendor_dir()
+    """Load only the bundled, versioned JavaScript; never download or execute remote code."""
     codes = []
-    for fn, rel in _VENDOR:
-        p = os.path.join(vd, fn)
-        if not os.path.exists(p) or os.path.getsize(p) < 1000:
-            try:
-                from qgis.core import QgsBlockingNetworkRequest
-                from qgis.PyQt.QtNetwork import QNetworkRequest
-                from qgis.PyQt.QtCore import QUrl
-                r = QgsBlockingNetworkRequest()
-                err = r.get(QNetworkRequest(QUrl(_CDN + rel)))
-                data = bytes(r.reply().content())
-                if err != 0 or len(data) < 1000:
-                    raise RuntimeError("download fallito")
-                os.makedirs(vd, exist_ok=True)
-                with open(p, "wb") as fh:
-                    fh.write(data)
-            except Exception:
-                return [_CDN + rel for _, rel in _VENDOR], False
+    for fn in _VENDOR:
+        p = os.path.join(_vendor_dir(), fn)
+        if not os.path.isfile(p) or os.path.getsize(p) < 1000:
+            raise RuntimeError("Libreria 3D mancante o incompleta: %s. "
+                               "Reinstalla il plugin da un pacchetto completo." % fn)
         with open(p, "r", encoding="utf-8") as fh:
             codes.append(fh.read())
     return codes, True
@@ -52,26 +36,19 @@ def _three_sources():
 
 def read_las_sample(path, max_points=400000, seed=0):
     """Sottoinsieme casuale (riproducibile) dei punti del LAS con X, Y, Z e colore RGB se presente."""
-    with open(path, "rb") as fh:
-        h = fh.read(375)
-    fmt = h[104] & 0x3F
-    ver_minor = h[25]
-    offset = struct.unpack("<I", h[96:100])[0]
-    rec_len = struct.unpack("<H", h[105:107])[0]
-    n = struct.unpack("<I", h[107:111])[0]
-    if ver_minor >= 4:
-        n = struct.unpack("<Q", h[247:255])[0] or n
-    sc = struct.unpack("<3d", h[131:155])
-    of = struct.unpack("<3d", h[155:179])
-    mm = np.memmap(path, dtype=np.uint8, mode="r", offset=offset, shape=(n, rec_len))
+    from .smg_las_header import read_las_header, point_records, record_xyz
+    if not isinstance(max_points, (int, np.integer)) or max_points < 1:
+        raise ValueError("Il limite dei punti per il visualizzatore deve essere un intero positivo.")
+    header = read_las_header(path)
+    fmt, rec_len, n = header.point_format, header.record_length, header.point_count
+    mm = point_records(path, header)
     if n > max_points:
         idx = np.sort(np.random.default_rng(seed).choice(n, max_points, replace=False))
         rec = np.asarray(mm[idx])
     else:
         rec = np.asarray(mm[:])
     del mm
-    raw = np.ascontiguousarray(rec[:, :12]).view("<i4").reshape(-1, 3)
-    xyz = raw * np.array(sc) + np.array(of)
+    xyz = record_xyz(rec, header)
     rgb_off = {2: 20, 3: 28, 5: 28, 7: 30, 8: 30, 10: 30}.get(fmt)
     rgb = None
     if rgb_off is not None and rec_len >= rgb_off + 6:
@@ -475,18 +452,24 @@ def write_viewer(out_html, las_path, axis3d, stations3d, entrances, cave_name, c
     pos_b64 = base64.b64encode(q.tobytes()).decode("ascii")
     col_b64 = base64.b64encode(rgb.tobytes()).decode("ascii") if rgb is not None else ""
     codes, inline = _three_sources()
-    if inline:
-        libs = "\n".join("<script>\n%s\n</script>" % c.replace("</script", "<\\/script") for c in codes)
-    else:
-        libs = "\n".join('<script src="%s"></script>' % u for u in codes)
-    html = (_HTML.replace("__TITLE__", _esc(cave_name))
-            .replace("__LIBS__", libs)
-            .replace("__META__", json.dumps(meta, ensure_ascii=True))
-            .replace("__POS__", pos_b64)
-            .replace("__COL__", col_b64))
+    html = _render_viewer_html(cave_name, codes, meta, pos_b64, col_b64)
     with open(out_html, "w", encoding="utf-8") as fh:
         fh.write(html)
     return dict(path=out_html, points=int(len(q)), points_total=int(n_all), rgb=rgb is not None, offline=inline)
+
+
+def _render_viewer_html(cave_name, codes, meta, pos_b64, col_b64):
+    """Escape the script context and replace only original template placeholders."""
+    libs = "\n".join("<script>\n%s\n</script>" % re.sub(
+        r"</script", lambda m: "<\\/" + m.group(0)[2:], c, flags=re.IGNORECASE)
+                     for c in codes)
+    meta_json = json.dumps(meta, ensure_ascii=True, allow_nan=False)
+    meta_json = (meta_json.replace("<", r"\u003c").replace(">", r"\u003e")
+                 .replace("&", r"\u0026"))
+    values = {"__TITLE__": _esc(cave_name), "__LIBS__": libs,
+              "__META__": meta_json, "__POS__": pos_b64, "__COL__": col_b64}
+    return re.sub(r"__TITLE__|__LIBS__|__META__|__POS__|__COL__",
+                  lambda m: values[m.group(0)], _HTML)
 
 
 def _esc(t):
@@ -596,7 +579,7 @@ const POS_B64 = "__POS__";
 const COL_B64 = "__COL__";
 function b64(s){const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;}
 function fail(m){const e=document.getElementById('err');e.style.display='flex';e.textContent=m;}
-if(typeof THREE==='undefined'){fail("Impossibile caricare three.js: apri il file con una connessione a Internet attiva.");}
+if(typeof THREE==='undefined'){fail("Impossibile caricare la libreria 3D inclusa: rigenera il visualizzatore da un pacchetto completo.");}
 else{
 // geo (x est, y nord, z quota) -> three (x, y alto, z sud)
 const G=(x,y,z)=>new THREE.Vector3(x,z,-y);

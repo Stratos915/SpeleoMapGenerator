@@ -21,25 +21,9 @@ from qgis.core import QgsProject, QgsPointXY, QgsGeometry
 
 # ----------------------------------------------------------------------------------------- LAS grezzi
 def las_read(path):
-    """Legge un LAS (formati 0-10, non compresso): intestazione+VLR, record grezzi, coordinate in metri."""
-    with open(path, "rb") as fh:
-        b = fh.read()
-    if b[:4] != b"LASF":
-        raise RuntimeError("%s non e' un file LAS (i LAZ compressi non sono supportati)." % os.path.basename(path))
-    minor = b[25]
-    off, = struct.unpack("<I", b[96:100])
-    fmt = b[104] & 0x3F
-    rl, = struct.unpack("<H", b[105:107])
-    n, = struct.unpack("<I", b[107:111])
-    if minor >= 4:
-        n64, = struct.unpack("<Q", b[247:255])
-        n = n64 or n
-    sc = np.array(struct.unpack("<3d", b[131:155]))
-    of = np.array(struct.unpack("<3d", b[155:179]))
-    rec = np.frombuffer(b, np.uint8, count=n * rl, offset=off).reshape(n, rl).copy()
-    ints = rec[:, :12].copy().view("<i4").reshape(n, 3)
-    xyz = ints * sc + of
-    return dict(path=path, header=b[:off], fmt=fmt, rl=rl, minor=minor, rec=rec, xyz=xyz)
+    """Read validated, uncompressed LAS records for combining surveys."""
+    from .smg_las_header import read_raw_las
+    return read_raw_las(path)
 
 
 def las_write(path, items):
