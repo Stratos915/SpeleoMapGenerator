@@ -1,5 +1,53 @@
 # SpeleoMap Generator
 
+[Italiano](#italiano) · [Publication readiness checklist](docs/QGIS_PUBLICATION_CHECKLIST.md)
+
+## English
+
+SpeleoMap Generator is an open-source QGIS plugin for cave cartography from georeferenced LAS point clouds.
+
+### Features
+
+- Cave plan, longitudinal profile and cross-sections.
+- PDF, editable DXF and QGIS project export.
+- Sections and profiles along user-drawn traces.
+- Multi-cave overviews with links and a navigable 3D browser view.
+
+### Requirements and limitations
+
+- QGIS 3.40 or later in the QGIS 3.x series is the declared target. Full cross-platform testing is still pending; QGIS 4/Qt6 compatibility has not been validated.
+- NumPy and SciPy must be available in the QGIS Python environment.
+- Use properly georeferenced LAS files with coherent coordinates, units and a documented CRS. Do not interpret outputs as a validated survey without independently checking scale, orientation, reference system and accuracy.
+- This project is currently distributed from its own GitHub-hosted QGIS plugin repository. It has not yet been approved by the official QGIS plugin repository.
+
+### Install the current distributed version
+
+1. Open QGIS → Plugins → Manage and Install Plugins → Settings.
+2. In Plugin Repositories, choose **Add**.
+3. Enter the name `SpeleoMap Generator` and this URL:
+
+   `https://raw.githubusercontent.com/Stratos915/SpeleoMapGenerator/main/plugins.xml`
+
+4. Reload repositories, find **SpeleoMap Generator** and install it.
+
+Alternatively, download the existing [stable ZIP](https://github.com/Stratos915/SpeleoMapGenerator/blob/main/dist/SpeleoMapGenerator.zip) from the main branch and use Plugins → Manage and Install Plugins → Install from ZIP. A development branch does not update that package automatically.
+
+### Getting started
+
+Open the SpeleoMap Generator submenu under Plugins. Use **Generate Cave Map** to select a suitable georeferenced LAS and produce a plan, profile and sections. The options currently labelled in Italian enable multi-cave overviews and custom sections/profiles drawn by the user. Review the outputs against independent survey controls before relying on them.
+
+### Feedback and license
+
+Report reproducible issues in [GitHub Issues](https://github.com/Stratos915/SpeleoMapGenerator/issues), including QGIS version, operating system and a minimal shareable example. Do not upload sensitive cave coordinates or private survey data.
+
+GNU General Public License v2 or later; see [LICENSE](LICENSE). The vendored three.js and OrbitControls library files are distributed under their MIT license (verify notices when packaging).
+
+Author: Stratos Diakatos Arvanitis.
+
+---
+
+## Italiano
+
 Plugin QGIS per la **cartografia speleologica automatizzata**: da una nuvola di punti LAS georeferenziata di una grotta genera
 
 - **pianta**, **profilo longitudinale** e **sezioni trasversali**;
@@ -7,7 +55,7 @@ Plugin QGIS per la **cartografia speleologica automatizzata**: da una nuvola di 
 - sezioni e profili lungo **tracce disegnate** dall'utente;
 - **rilievo d'insieme** di più grotte con collegamenti e **vista 3D** percorribile nel browser.
 
-Requisiti: **QGIS 3.40 o successivo**; librerie numpy e scipy (incluse in QGIS per Windows e macOS).
+Requisiti: **QGIS 3.40 o successivo nella serie 3.x** (compatibilità con QGIS 4 non ancora validata); librerie numpy e scipy (incluse in QGIS per Windows e macOS).
 
 ## Installazione (consigliata: repository)
 
@@ -19,7 +67,7 @@ Requisiti: **QGIS 3.40 o successivo**; librerie numpy e scipy (incluse in QGIS p
    ```
 4. OK → *Ricarica tutti i repository* → nella scheda *Tutti* cercare **SpeleoMap Generator** → *Installa*.
 
-Gli aggiornamenti futuri compariranno automaticamente nella scheda *Aggiornabili*.
+Gli aggiornamenti distribuiti tramite il repository personale compariranno nella scheda *Aggiornabili*. La pubblicazione nel repository ufficiale QGIS non è ancora avvenuta.
 
 ## Installazione da ZIP
 
