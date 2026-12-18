@@ -311,6 +311,10 @@ class TracceDialog(QDialog):
                 lines.append("Progetto QGIS: %s" % os.path.basename(res["qgz"]))
             if not profs:
                 lines.append("Nessun profilo disegnato: il profilo longitudinale segue l'asse calcolato dal plugin.")
+            if res.get("metric_file"):
+                lines.append("Rapporto misure: " + res["metric_file"])
+            if res.get("cave_export_note"):
+                lines.append(res["cave_export_note"])
             self.msg.setText("\n".join(lines))
         except Exception as e:
             self.msg.setText("Errore: %s" % e)

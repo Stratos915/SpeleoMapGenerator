@@ -77,8 +77,8 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
     tot = sum(p.get("length") or 0 for p in P)
     n_tav = 1 + 2 * len(P) + (1 if any("Contesto terreno" in p["L"] for p in P) else 0)
     info_lines = (info_extra or [])[:]
-    info_lines.append("Parti: " + "; ".join("%s = %s (sviluppo %.1f m)" % (p["label"], p["title"], p.get("length") or 0) for p in P))
-    info_lines.append("Sviluppo totale rilevato: %.1f m" % tot +
+    info_lines.append("Parti: " + "; ".join("%s = %s (asse in pianta %.1f m)" % (p["label"], p["title"], p.get("length") or 0) for p in P))
+    info_lines.append("Somma assi in pianta (non sviluppo 3D): %.1f m" % tot +
                       ("  -  " + "; ".join("distanza %s-%s: %.0f m" % g for g in gaps) if gaps else ""))
     info_lines.append("Sistema di riferimento: %s %s" % (crs.authid(), crs.description()))
     info_lines.append("QGIS %s / SpeleoMap Generator - unione - %s" % (Qgis.version().split("-")[0], datetime.date.today().strftime("%d/%m/%Y")))
@@ -129,7 +129,7 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
     idx = 1
     for p in P:
         pr = p["L"]["Profilo longitudinale (coord. locali)"]
-        lay = [pr.get(k) for k in ("profilo_stazioni_lab", "profilo_stazioni", "profilo_terreno", "profilo_sezione",
+        lay = [pr.get(k) for k in ("profilo_stazioni_lab", "profilo_stazioni", "profilo_terreno", "profilo_pavimento", "profilo_volta", "profilo_sezione",
                                     "profilo_contorno", "profilo_proiezione")]
         lay = [l for l in lay if l is not None]
         e = QgsRectangle(pr["profilo_proiezione"].extent())

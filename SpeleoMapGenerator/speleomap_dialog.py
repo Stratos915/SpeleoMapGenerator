@@ -434,8 +434,12 @@ class SpeleoMapDialog(QDialog):
             return
         self.run.setEnabled(True)
         msg = ("Fatto.\n\nPDF (4 tavole: pianta, profilo, sezioni, tabella poligonale):\n%s\n\nDXF:\n%s\n\nCSV: dati del profilo, poligonale, stazioni\n\n"
-               "Sviluppo asse %.1f m - %d sezioni - scala 1:%d\n\n"
+               "Asse in pianta %.1f m - %d sezioni - scala 1:%d\n\n"
                "Il layout '%s' e' aperto in Gestione layout per eventuali ritocchi.") % (
             r["pdf"], "\n".join(os.path.basename(d) for d in r["dxf"]), r["length"], r["sections"], r["scales"][0], r["layout"])
+        if r.get("metric_file"):
+            msg += "\n\nRapporto misure: " + r["metric_file"]
+        if r.get("cave_export_note"):
+            msg += "\n\n" + r["cave_export_note"]
         QMessageBox.information(self, "SpeleoMap Generator", msg)
         QDesktopServices.openUrl(QUrl.fromLocalFile(r["pdf"]))

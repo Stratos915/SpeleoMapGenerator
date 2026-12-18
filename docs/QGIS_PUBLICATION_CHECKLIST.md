@@ -34,6 +34,7 @@ See [technical audit of 2026-12-18](TECHNICAL_AUDIT_2026-12-18.md) for evidence 
 - [ ] Review geometry/CRS/unit checks; never assign an assumed CRS without explicit user confirmation.
   - Implemented shared LAS CRS preflight in the candidate; see [CRS validation](CRS_VALIDATION_2026-12-18.md). 33 headless tests passed, live QGIS test skipped. Leave this item open until runtime and independent measurement checks pass.
 - [ ] Validate plan, longitudinal profile, cross-sections, drawn traces, multi-cave view, PDF/DXF/project exports. Compare independent expected measurements.
+  - Implemented metric separation, exact end stations, missing-data handling, shared profile lines and synthetic numerical cases; see [metric validation](METRIC_VALIDATION_2026-12-18.md). 45 headless tests passed, live QGIS still untested.
 - [ ] Confirm install, enable, run, unload, re-enable without crashes in a clean QGIS profile.
 - [ ] Test QGIS 3.40 on macOS, Windows and Linux; report exact versions and whether tests were run. Do not claim compatibility without evidence.
 - [ ] Assess QGIS 4/Qt6 in a separate compatibility task. The current plugin entry point uses QAction imported from QtWidgets, and dialogs use exec_(); review Qt6 migration and all dependencies before changing metadata.

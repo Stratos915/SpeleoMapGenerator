@@ -98,6 +98,7 @@ def part_info(group, prefix):
         except Exception:
             meta = {}
     axis = QgsGeometry(next(lay["asse"].getFeatures()).geometry())
+    from .smg_metrics import numeric
     stations = []
     sp = os.path.join(folder, base + "_stazioni.csv")
     if os.path.exists(sp):
@@ -106,7 +107,7 @@ def part_info(group, prefix):
             for r in csv.DictReader(fh, delimiter=";"):
                 v = {k: (x or "").replace(",", ".") for k, x in r.items()}
                 stations.append((v["stazione"], float(v["progressiva_m"]), float(v["est"]), float(v["nord"]),
-                                 float(v["quota_pavimento"])))
+                                 numeric(v["quota_pavimento"])))
     ents = []
     if "ingresso" in lay:
         for f in lay["ingresso"].getFeatures():
@@ -276,7 +277,7 @@ def entrance_floor(P):
         return None
     name = P["entrances"][0]["station"]
     st = [s for s in P["stations"] if s[0] == name]
-    return float(st[0][4]) if st else None
+    return st[0][4] if st else None
 
 
 def floor_near(xyz, xy, radius=5.0, cell=0.5):
@@ -635,7 +636,7 @@ def build_all(cfg, progress=None):
             raise RuntimeError("Percorso 3D non calcolabile: controlla che le parti e i collegamenti si tocchino.")
         st, ents = [], []
         for P in parts:
-            st += [["%s-%s" % (P["label"], s[0]), 0.0, s[2], s[3], s[4]] for s in P["stations"]]
+            st += [["%s-%s" % (P["label"], s[0]), 0.0, s[2], s[3], s[4]] for s in P["stations"] if s[4] is not None]
             ents += ["%s-%s" % (P["label"], e["station"]) for e in P["entrances"]]
         if tour:
             T = np.array([[a[1], a[2], a[4]] for a in tour])
