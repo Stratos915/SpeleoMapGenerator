@@ -39,10 +39,12 @@ class SpeleoMapDialog(QDialog):
         form.addRow("File LAS", h)
 
         self.crs = QgsProjectionSelectionWidget()
-        self.crs.setCrs(QgsCoordinateReferenceSystem("EPSG:32633"))
+        self.crs.setCrs(QgsCoordinateReferenceSystem())
+        self._crs_path = None
         form.addRow("Sistema di riferimento", self.crs)
         self.crs_hint = QLabel("")
         self.crs_hint.setStyleSheet("color:#555")
+        self.crs_hint.setWordWrap(True)
         form.addRow("", self.crs_hint)
         self.las.editingFinished.connect(lambda: self.set_las(self.las.text().strip()) if os.path.exists(self.las.text().strip()) else None)
 
@@ -241,19 +243,15 @@ class SpeleoMapDialog(QDialog):
         # precompila con la nuvola di punti caricata nel progetto
         for l in QgsProject.instance().mapLayers().values():
             if isinstance(l, QgsPointCloudLayer) and l.source().lower().endswith(".las"):
-                self.set_las(l.source(), l.crs())
+                self.set_las(l.source())
                 break
 
-    def set_las(self, path, crs=None):
+    def set_las(self, path):
+        from .smg_crs_guard import select_declared
         self.las.setText(path)
-        from .smg_input_las import read_las_epsg
-        code = read_las_epsg(path)
-        if code:                                   # il sistema dichiarato nel LAS ha la precedenza (resta modificabile)
-            crs = QgsCoordinateReferenceSystem("EPSG:%d" % code)
-        if crs is not None and crs.isValid():
-            self.crs.setCrs(crs)
-        self.crs_hint.setText(("Letto dal file LAS: EPSG:%d (puoi cambiarlo)" % code) if code else
-                              "Il LAS non dichiara il sistema di riferimento: sceglilo tu.")
+        if path != self._crs_path:
+            self.crs_hint.setText(select_declared(path, self.crs))
+            self._crs_path = path
         if not self.out.text():
             self.out.setText(os.path.join(os.path.expanduser("~"), "SpeleoMap",
                                           os.path.splitext(os.path.basename(path))[0].replace(" ", "_")))
@@ -302,6 +300,9 @@ class SpeleoMapDialog(QDialog):
         if not las or not os.path.exists(las):
             QMessageBox.warning(self, "LiDAR", "Seleziona prima il file LAS.")
             return
+        from .smg_crs_guard import confirm_inputs
+        if not confirm_inputs(self, [las], self.crs.crs()):
+            return
         with open(las, "rb") as fh:
             h = fh.read(227)
         mxx, mnx, mxy, mny = struct.unpack("<4d", h[179:211])
@@ -340,14 +341,9 @@ class SpeleoMapDialog(QDialog):
         if not self.name.text().strip():
             QMessageBox.warning(self, "Nome grotta", "Inserisci il nome della grotta (va nel cartiglio).")
             return
-        from .smg_input_las import read_las_epsg
-        _code = read_las_epsg(las)
-        if _code and self.crs.crs().postgisSrid() != _code:
-            if QMessageBox.question(self, "Sistema di riferimento",
-                                    "Il file LAS dichiara EPSG:%d, ma hai scelto %s.\n\nUsare comunque %s?\n"
-                                    "(No = torna alla finestra per correggere)" % (_code, self.crs.crs().authid(), self.crs.crs().authid()),
-                                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
-                return
+        from .smg_crs_guard import confirm_inputs
+        if not confirm_inputs(self, [las], self.crs.crs()):
+            return
         out = self.out.text().strip() or os.path.join(os.path.dirname(las), "SpeleoMap")
         from .smg_util import parse_latlon
         try:
@@ -392,7 +388,7 @@ class SpeleoMapDialog(QDialog):
                    access_layer=(QgsProject.instance().mapLayer(self.acc_l.currentData()) if self.acc_l.currentData() else None),
                    access_quota=acc_q, shift_mode=self.sh_mode.currentData(), known_point=known,
                    shift_dx=self.sh_dx.value(), shift_dy=self.sh_dy.value(), shift_rot=self.sh_rot.value())
-        params = dict(las_path=las, crs=self.crs.crs(), cave_name=self.name.text(), location=self.loc.text(),
+        params = dict(las_path=las, crs=self.crs.crs(), crs_confirmed=True, cave_name=self.name.text(), location=self.loc.text(),
                       authors=self.auth.text(), survey_date=self.date.text(), station_step=self.st.value(),
                       section_step=self.sec.value(), section_thickness=self.th.value(),
                       profile_halfwidth=self.ph.value(), out_dir=out, axis_layer=axis_layer,

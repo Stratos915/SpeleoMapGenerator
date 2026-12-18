@@ -13,7 +13,7 @@ from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit, QPushButton,
                                  QComboBox, QFileDialog, QMessageBox, QApplication, QDoubleSpinBox, QCheckBox)
 from qgis.core import (QgsProject, QgsSettings, QgsVectorLayer, QgsField, QgsWkbTypes, QgsCoordinateTransform,
-                       QgsMapLayerProxyModel, QgsFeature, QgsGeometry, QgsPointXY)
+                       QgsMapLayerProxyModel, QgsFeature, QgsGeometry, QgsPointXY, QgsCoordinateReferenceSystem)
 from qgis.gui import QgsProjectionSelectionWidget, QgsMapLayerComboBox, QgsFieldComboBox
 from qgis.PyQt.QtCore import QVariant
 
@@ -77,7 +77,9 @@ class TracceDialog(QDialog):
         h.addWidget(b)
         f.addRow("File LAS", h)
         self.crs = QgsProjectionSelectionWidget()
-        self.crs.setCrs(QgsProject.instance().crs())
+        self.crs.setCrs(QgsCoordinateReferenceSystem())
+        self._crs_path = None
+        self.las.editingFinished.connect(self._sync_las_crs)
         f.addRow("Sistema di riferimento", self.crs)
         self.name = QLineEdit(st.value(SK + "tr_name", ""))
         f.addRow("Nome della grotta", self.name)
@@ -155,6 +157,8 @@ class TracceDialog(QDialog):
         h.addWidget(b)
         v.addLayout(h)
 
+        self._sync_las_crs()
+
     # ------------------------------------------------------------------ aiuti
     def _pick_defaults(self):
         for lyr in QgsProject.instance().mapLayers().values():
@@ -173,15 +177,19 @@ class TracceDialog(QDialog):
             self.las.setText(fn)
             if not self.name.text().strip():
                 self.name.setText(os.path.splitext(os.path.basename(fn))[0])
-            try:
-                from .smg_insieme import las_epsg
-                from qgis.core import QgsCoordinateReferenceSystem
-                e = las_epsg(fn)
-                if e:
-                    self.crs.setCrs(QgsCoordinateReferenceSystem("EPSG:%d" % e))
-                    self.msg.setText("Sistema di riferimento impostato dal LAS: EPSG:%d (puoi cambiarlo)." % e)
-            except Exception:
-                pass
+            self._sync_las_crs()
+
+    def _sync_las_crs(self):
+        from .smg_crs_guard import select_declared
+        fn = self.las.text().strip()
+        if fn != self._crs_path:
+            self.msg.setText(select_declared(fn, self.crs))
+            self._crs_path = fn
+
+    def _confirm_crs(self):
+        from .smg_crs_guard import confirm_inputs
+        self._sync_las_crs()
+        return confirm_inputs(self, [self.las.text().strip()], self.crs.crs())
 
     def _pick_out(self):
         d = QFileDialog.getExistingDirectory(self, "Cartella dei risultati", self.out.text() or _out_base())
@@ -193,6 +201,8 @@ class TracceDialog(QDialog):
         fn = self.las.text().strip()
         if not fn or not os.path.exists(fn):
             QMessageBox.information(self, TITLE, "Scegli prima il file LAS.")
+            return
+        if not self._confirm_crs():
             return
         lyr = QgsPointCloudLayer(fn, os.path.splitext(os.path.basename(fn))[0], "pdal")
         if not lyr.isValid():
@@ -206,6 +216,12 @@ class TracceDialog(QDialog):
         self.msg.setText("LAS caricato (QGIS crea un indice la prima volta: puo' volerci un momento).")
 
     def _make_layers(self):
+        if not self._confirm_crs():
+            return
+        for nm in ("tracce_sezioni_da_disegnare", "linee_profili_da_disegnare"):
+            if any(l.crs() != self.crs.crs() for l in QgsProject.instance().mapLayersByName(nm)):
+                QMessageBox.warning(self, TITLE, "Layer di tracciamento esistente in un CRS diverso: usa un nuovo layer.")
+                return
         crs = self.crs.crs().authid()
         made = []
         for nm, combo, fcombo in (("tracce_sezioni_da_disegnare", self.l_sec, self.f_sec),
@@ -240,8 +256,13 @@ class TracceDialog(QDialog):
         if not las or not os.path.exists(las):
             QMessageBox.information(self, TITLE, "Scegli il file LAS.")
             return
+        if not self._confirm_crs():
+            return
         crs = self.crs.crs()
         for lyr in (self.l_sec.currentLayer(), self.l_prof.currentLayer()):
+            if lyr is not None and not lyr.crs().isValid():
+                QMessageBox.warning(self, TITLE, "Un layer di tracciamento non ha un CRS valido.")
+                return
             if lyr is not None and lyr.isEditable():
                 lyr.commitChanges()
         secs = _lines(self.l_sec.currentLayer(), self.f_sec.currentField(), crs)
@@ -265,7 +286,7 @@ class TracceDialog(QDialog):
         letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
         section_lines = [dict(lab=(nm or (letters[i] if i < 26 else "S%d" % i)), pts=pts) for i, (nm, pts) in enumerate(secs)]
         extra = [dict(lab=(nm or "Profilo %d" % (i + 2)), pts=pts) for i, (nm, pts) in enumerate(profs[1:])]
-        params = dict(las_path=las, crs=crs, cave_name=name, location=st.value(SK + "location", ""),
+        params = dict(las_path=las, crs=crs, crs_confirmed=True, cave_name=name, location=st.value(SK + "location", ""),
                       authors=st.value(SK + "authors", ""), survey_date=st.value(SK + "survey_date", ""),
                       station_step=2.0, section_step=5.0, section_thickness=self.th.value(),
                       profile_halfwidth=self.phw.value(), out_dir=out, axis_layer=axis_layer,

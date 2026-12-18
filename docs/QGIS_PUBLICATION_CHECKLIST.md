@@ -32,6 +32,7 @@ See [technical audit of 2026-12-18](TECHNICAL_AUDIT_2026-12-18.md) for evidence 
 - [ ] Inventory plugin source, data files, vendored libraries and license notices.
 - [ ] Audit imports, error handling, path handling, temporary files, external calls, and private-data exposure.
 - [ ] Review geometry/CRS/unit checks; never assign an assumed CRS without explicit user confirmation.
+  - Implemented shared LAS CRS preflight in the candidate; see [CRS validation](CRS_VALIDATION_2026-12-18.md). 33 headless tests passed, live QGIS test skipped. Leave this item open until runtime and independent measurement checks pass.
 - [ ] Validate plan, longitudinal profile, cross-sections, drawn traces, multi-cave view, PDF/DXF/project exports. Compare independent expected measurements.
 - [ ] Confirm install, enable, run, unload, re-enable without crashes in a clean QGIS profile.
 - [ ] Test QGIS 3.40 on macOS, Windows and Linux; report exact versions and whether tests were run. Do not claim compatibility without evidence.

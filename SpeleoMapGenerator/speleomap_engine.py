@@ -40,6 +40,12 @@ def generate(params, progress=None):
 
     las = params["las_path"]
     crs = params["crs"]
+    from .smg_crs_guard import validate_inputs
+    crs_notes = validate_inputs([las], crs, confirmed=params.get("crs_confirmed") is True)
+    for key in ("axis_layer", "access_layer", "gallery_layer"):
+        lyr = params.get(key)
+        if lyr is not None and (not lyr.isValid() or not lyr.crs().isValid()):
+            raise ValueError("Layer di input non valido o senza CRS: %s." % key)
     name = (params.get("cave_name") or "Grotta").strip()
     out_dir = params["out_dir"]
     os.makedirs(out_dir, exist_ok=True)
@@ -48,6 +54,9 @@ def generate(params, progress=None):
     th = float(params.get("section_thickness") or 0.10)
     phw = float(params.get("profile_halfwidth") or 0.30)
 
+    step("CRS %s verificato dall'operatore; nessuna riproiezione." % crs.authid())
+    for note in crs_notes:
+        step("Metadati CRS mancanti: %s" % note)
     step("Lettura LAS...")
     x, y, z = read_las(las)
     n_all = len(x)
@@ -1219,7 +1228,8 @@ def generate(params, progress=None):
         import json
         with open(os.path.join(out_dir, "%s_parametri.json" % base), "w", encoding="utf-8") as fh:
             json.dump(dict(las_path=las, cave_name=name, group=gname, crs=crs.authid(),
-                           survey_type=prep["kind"], date=datetime.date.today().isoformat()), fh, ensure_ascii=False, indent=1)
+                           survey_type=prep["kind"], date=datetime.date.today().isoformat(),
+                           crs_confirmed=True, crs_metadata_notes=crs_notes), fh, ensure_ascii=False, indent=1)
     except Exception:
         pass
     step("Fatto.")

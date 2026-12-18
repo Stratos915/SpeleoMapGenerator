@@ -52,41 +52,19 @@ def las_write(path, items):
     struct.pack_into("<5I", h, 111, n if n < 2 ** 32 else 0, 0, 0, 0, 0)
     struct.pack_into("<6d", h, 179, xyz[:, 0].max(), xyz[:, 0].min(), xyz[:, 1].max(), xyz[:, 1].min(),
                      xyz[:, 2].max(), xyz[:, 2].min())
+    evlrs = ()
     if L0["minor"] >= 4 and len(h) >= 375:
         struct.pack_into("<Q", h, 247, n)
         struct.pack_into("<15Q", h, 255, n, *([0] * 14))
-        struct.pack_into("<Q", h, 235, 0)                       # niente EVLR
+        from .smg_las_crs import read_projection
+        evlrs = read_projection(L0["path"]).evlrs
+        struct.pack_into("<QI", h, 235, len(h) + rec.nbytes if evlrs else 0, len(evlrs))
     with open(path, "wb") as fh:
         fh.write(bytes(h))
         fh.write(rec.tobytes())
+        for evlr in evlrs:
+            fh.write(evlr)
     return n
-
-
-def las_epsg(path):
-    """Codice EPSG dichiarato nel LAS (chiavi GeoTIFF 3072/2048 o WKT con AUTHORITY), oppure None."""
-    try:
-        with open(path, "rb") as fh:
-            b = fh.read(65536)
-        hs, = struct.unpack("<H", b[94:96])
-        nv, = struct.unpack("<I", b[100:104])
-        o = hs
-        for _ in range(nv):
-            rid, ln = struct.unpack("<HH", b[o + 18:o + 22])
-            pay = b[o + 54:o + 54 + ln]
-            if rid == 34735 and ln >= 8:
-                k = struct.unpack("<%dH" % (ln // 2), pay)
-                for j in range(4, len(k) - 3, 4):
-                    if k[j] in (3072, 2048) and k[j + 1] == 0 and k[j + 3] not in (0, 32767):
-                        return int(k[j + 3])
-            if rid in (2112, 2111):
-                import re
-                m = re.findall(r'AUTHORITY\["EPSG","(\d+)"\]', pay.decode("latin-1"))
-                if m:
-                    return int(m[-1])
-            o += 54 + ln
-    except Exception:
-        return None
-    return None
 
 
 # ----------------------------------------------------------------------------------------- parti
@@ -137,7 +115,20 @@ def part_info(group, prefix):
             name = min(stations, key=lambda t: (t[2] - p.x()) ** 2 + (t[3] - p.y()) ** 2)[0] if stations else "?"
             ents.append(dict(xy=(p.x(), p.y()), s=float(s), station=name))
     return dict(group=group, title=group[len(prefix):], axis=axis, length=axis.length(), stations=stations,
-                entrances=ents, folder=folder, base=base, las=meta.get("las_path", ""), meta=meta)
+                entrances=ents, folder=folder, base=base, las=meta.get("las_path", ""), meta=meta,
+                layer_crs=[lay[k].crs() for k in ("asse", "contorno", "ingresso") if k in lay])
+
+
+def input_paths(parts, connections, prefix, crs):
+    """Resolve all source LAS paths and existing raw geometry CRS before work."""
+    paths = []
+    for p in parts:
+        info = part_info(p["group"], prefix) if p.get("group") else None
+        if info and any(not c.isValid() or c != crs for c in info["layer_crs"]):
+            raise ValueError("Il gruppo %s ha layer con CRS diverso da quello d'insieme: rigenera la parte." % p["group"])
+        paths.append(p.get("las") or (info["las"] if info else ""))
+    paths.extend(c.get("las", "") for c in connections)
+    return paths
 
 
 # ----------------------------------------------------------------------------------------- collegamenti
@@ -458,7 +449,7 @@ def process_new_part(p, cfg, step):
     title = (p.get("title") or os.path.splitext(os.path.basename(p["las"]))[0]).strip()
     step("Elaborazione della parte %s (%s)..." % (p["label"], title))
     out = os.path.join(cfg["out_dir"], "parti", title.replace(" ", "_").replace("'", ""))
-    params = dict(las_path=p["las"], crs=cfg["crs"], cave_name=title, location=d.get("location", ""),
+    params = dict(las_path=p["las"], crs=cfg["crs"], crs_confirmed=cfg.get("crs_confirmed") is True, cave_name=title, location=d.get("location", ""),
                   authors=d.get("authors", ""), survey_date=d.get("survey_date", ""), station_step=2.0, section_step=5.0,
                   section_thickness=0.10, profile_halfwidth=0.30, out_dir=out, axis_layer=p.get("axis_layer"),
                   entrance_station=("" if parse_en(p.get("entrance")) else (p.get("entrance") or "").strip()),
@@ -482,16 +473,14 @@ def build_all(cfg, progress=None):
     from . import smg_export_3d as X
     step = progress or (lambda m: None)
     name, out_dir, crs = cfg["name"], cfg["out_dir"], cfg["crs"]
+    from .smg_crs_guard import validate_inputs
+    crs_notes = validate_inputs(input_paths(cfg["parts"], cfg.get("connections") or [], cfg["prefix"], crs),
+                    crs, confirmed=cfg.get("crs_confirmed") is True)
     os.makedirs(out_dir, exist_ok=True)
     safe = name.replace(" ", "_").replace("'", "")
-    # controllo del sistema di riferimento dichiarato nei LAS
-    want = crs.postgisSrid()
-    for q in list(cfg["parts"]) + list(cfg.get("connections") or []):
-        e = las_epsg(q["las"]) if q.get("las") and os.path.exists(q["las"]) else None
-        if e and want and e != want and not cfg.get("crs_confirmed"):
-            raise RuntimeError("Il file %s e' in EPSG:%d ma il rilievo d'insieme e' impostato su %s: scegli EPSG:%d "
-                               "come sistema di riferimento." % (os.path.basename(q["las"]), e, crs.authid(), e))
     report = ["Rilievo d'insieme '%s' - SpeleoMap Generator - %s" % (name, datetime.date.today().strftime("%d/%m/%Y")), ""]
+    report.extend(["CRS %s confermato dall'operatore; nessuna riproiezione." % crs.authid()]
+                  + ["Metadati CRS mancanti: %s" % note for note in crs_notes] + [""])
     parts, lasd, part_how = [], [], []
     for p in cfg["parts"]:
         how = "posizione definitiva"
