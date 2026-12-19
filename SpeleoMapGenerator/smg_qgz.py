@@ -103,7 +103,7 @@ def _copy_tree(src_grp, dst_grp, new_layers):
                 n.setItemVisibilityChecked(ch.itemVisibilityChecked())
 
 
-def export_project(out_dir, base, title, crs, groups=(), layouts=(), extra_layers=(), progress=None):
+def export_project(out_dir, base, title, crs, groups=(), layouts=(), extra_layers=(), progress=None, allow_online=False):
     """Scrive <out_dir>/<base>.qgz con i gruppi di layer 'groups' (nomi nel progetto aperto), i layer in piu'
     'extra_layers' (usati dalle tavole ma fuori dai gruppi) e le tavole 'layouts' (nomi). Restituisce il percorso."""
     from qgis.core import (QgsProject, QgsPrintLayout, QgsReadWriteContext, QgsLayoutItemPicture, Qgis,
@@ -146,6 +146,9 @@ def export_project(out_dir, base, title, crs, groups=(), layouts=(), extra_layer
             pass
     used, new_layers = set(), {}
     for lid, l in want.items():
+        if allow_online is not True and (l.providerType().lower() in ("wms", "wfs", "arcgismapserver", "arcgisfeatureserver") or any(token in l.source().lower() for token in ("http://", "https://", "/vsicurl/"))):
+            step("Progetto QGIS: layer remoto escluso (modalita' locale).")
+            continue
         nl = _copy_layer(l, out_dir, base, extra_gpkg, used, step)
         if nl is not None:
             new_layers[lid] = nl

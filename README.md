@@ -30,7 +30,11 @@ SpeleoMap Generator is an open-source QGIS plugin for cave cartography from geor
 
 4. Reload repositories, find **SpeleoMap Generator** and install it.
 
-Alternatively, download the existing [stable ZIP](https://github.com/Stratos915/SpeleoMapGenerator/blob/main/dist/SpeleoMapGenerator.zip) from the main branch and use Plugins → Manage and Install Plugins → Install from ZIP. A development branch does not update that package automatically. The experimental 1.2.0 candidate is separate: see [candidate build and validation](docs/PACKAGE_VALIDATION_2026-12-19.md) for reproducible packaging, test evidence, and limitations.
+Alternatively, download the existing [stable ZIP](https://github.com/Stratos915/SpeleoMapGenerator/blob/main/dist/SpeleoMapGenerator.zip) from the main branch and use Plugins → Manage and Install Plugins → Install from ZIP. A development branch does not update that package automatically. The experimental 1.2.1 candidate is separate: see [terrain security validation](docs/TERRAIN_SECURITY_2026-12-19.md) and [candidate build and validation](docs/PACKAGE_VALIDATION_2026-12-19.md) for reproducible packaging, test evidence, and limitations.
+
+### Privacy and terrain (experimental candidate 1.2.1)
+
+Terrain requests are local by default. Explicitly enable online map services for each run only if sharing the survey area/coordinates and IP with the selected providers is appropriate. Online QGIS basemaps may remain linked in an exported project. Use local, internally georeferenced single-band GeoTIFF DEMs or a ZIP of such terrain tiles; VRT and other sidecar files are not opened automatically. No LAS is uploaded by these terrain functions.
 
 ### Getting started
 
@@ -55,7 +59,9 @@ Plugin QGIS per la **cartografia speleologica automatizzata**: da una nuvola di 
 - sezioni e profili lungo **tracce disegnate** dall'utente;
 - **rilievo d'insieme** di più grotte con collegamenti e **vista 3D** percorribile nel browser.
 
-Requisiti: **QGIS 3.40 o successivo nella serie 3.x** (compatibilità con QGIS 4 non ancora validata); librerie NumPy e SciPy disponibili nell'ambiente Python di QGIS. La candidata sperimentale 1.2.0 e' stata testata su Linux / QGIS 3.40.6; verifiche macOS e Windows ancora da eseguire.
+Requisiti: **QGIS 3.40 o successivo nella serie 3.x** (compatibilità con QGIS 4 non ancora validata); librerie NumPy e SciPy disponibili nell'ambiente Python di QGIS. La candidata sperimentale 1.2.1 e' stata testata su Linux / QGIS 3.40.6; verifiche macOS e Windows ancora da eseguire.
+
+**Privacy e terreno (candidata 1.2.1):** l'elaborazione del terreno e' locale per impostazione predefinita. Il consenso online va dato per ogni elaborazione: i servizi ricevono l'estensione geografica richiesta e l'IP. Le basemap online possono restare collegate al progetto esportato. DEM locali: GeoTIFF a banda singola con georeferenziazione interna o ZIP di queste tavole.
 
 ## Installazione (consigliata: repository)
 

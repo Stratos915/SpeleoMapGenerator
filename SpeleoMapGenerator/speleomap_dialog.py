@@ -185,6 +185,11 @@ class SpeleoMapDialog(QDialog):
         self.t_on = QCheckBox("Aggiungi la tavola di inquadramento (5a tavola)")
         self.t_on.setChecked(stt.value(self._sk + "terrain_on", "false") == "true")
         f_terr.addRow(self.t_on)
+        self.c_online = QCheckBox("Consenti servizi cartografici online per questa elaborazione")
+        self.c_online.setChecked(False)
+        self.c_online.setToolTip("I servizi esterni ricevono l'area geografica richiesta (coordinate/estensione e indirizzo IP). Senza consenso si usano solo DEM locali. Le basemap online possono restare nel QGZ.")
+        f_terr.addRow(self.c_online)
+        f_terr.addRow(self._hint("Senza consenso: solo dati locali, senza basemap o catasto online. I servizi ricevono l'area richiesta e l'IP."))
         self.t_base = QComboBox()
         for key, lab in (("esri", "Esri World Imagery (ortofoto mondiale)"), ("osm", "OpenStreetMap"), ("", "Nessuna basemap")):
             self.t_base.addItem(lab, key)
@@ -230,7 +235,7 @@ class SpeleoMapDialog(QDialog):
         self.t_buf = QDoubleSpinBox(); self.t_buf.setRange(20, 5000); self.t_buf.setDecimals(0); self.t_buf.setSuffix(" m")
         self.t_buf.setValue(float(stt.value(self._sk + "terrain_buf", 150)))
         f_terr.addRow("Margine attorno alla grotta", self.t_buf)
-        note = QLabel("Serve la connessione a Internet. TINITALY (INGV, 10 m) copre solo l'Italia; Copernicus (30 m) e' un "
+        note = QLabel("La connessione a Internet serve solo per i servizi online autorizzati. TINITALY (INGV, 10 m) copre solo l'Italia; Copernicus (30 m) e' un "
                       "modello di superficie (alberi ed edifici compresi): va bene per l'inquadramento, non per il dettaglio. "
                       "Per il massimo dettaglio usa un file GeoTIFF (es. LiDAR regionale).")
         note.setWordWrap(True)
@@ -307,18 +312,27 @@ class SpeleoMapDialog(QDialog):
         from .smg_crs_guard import confirm_inputs
         if not confirm_inputs(self, [las], self.crs.crs()):
             return
-        with open(las, "rb") as fh:
-            h = fh.read(227)
-        mxx, mnx, mxy, mny = struct.unpack("<4d", h[179:211])
-        ext = QgsRectangle(mnx, mny, mxx, mxy)
-        ext.grow(self.t_buf.value())
+        if QMessageBox.question(self, "Servizio online MASE",
+                "Inviare l'estensione geografica del rilievo al servizio MASE via HTTPS?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
         try:
-            tiles = lidar_index(ext, self.crs.crs())
+            from .smg_las_header import read_las_header
+            import math
+            read_las_header(las)
+            with open(las, "rb") as fh:
+                h = fh.read(227)
+            mxx, mnx, mxy, mny = struct.unpack("<4d", h[179:211])
+            if not all(math.isfinite(v) for v in (mxx, mnx, mxy, mny)) or mxx < mnx or mxy < mny:
+                raise ValueError("Estensione LAS non valida.")
+            ext = QgsRectangle(mnx, mny, mxx, mxy)
+            ext.grow(self.t_buf.value())
+            tiles = lidar_index(ext, self.crs.crs(), allow_online=True)
         except Exception as e:
             QMessageBox.warning(self, "LiDAR", "Non riesco a consultare il quadro d'unione del Ministero: %s" % e)
             return
         if not tiles:
-            QMessageBox.information(self, "LiDAR", "Nessuna tavola LiDAR del Ministero copre quest'area: si usera' TINITALY 10 m.")
+            QMessageBox.information(self, "LiDAR", "Nessuna tavola LiDAR restituita per quest'area. Puoi usare un DTM locale o scegliere un DEM online con consenso.")
             return
         txt = "Tavole LiDAR (passo %.0f m) che coprono il rilievo e il margine di %.0f m:\n\n" % (tiles[0]["res"], self.t_buf.value())
         txt += "\n".join("%s  (%s, %s)" % (t["tavola"], t["regione"], t["data"]) for t in tiles)
@@ -399,7 +413,7 @@ class SpeleoMapDialog(QDialog):
                       entrance_station=self.entr.text().strip(), entrance_latlon=latlon, entrance_alt=alt,
                       group=self.group.text().strip(), logo=self.logo.text().strip(), drafter=self.drafter.text().strip(),
                       instruments=self.instr.text().strip(), grade=self.grade.currentText().strip(), oggetto=self.oggetto.text().strip(),
-                      terrain=dict(enable=self.t_on.isChecked(), basemap=self.t_base.currentData(), dem=self.t_dem.currentData(),
+                      terrain=dict(enable=self.t_on.isChecked(), allow_online=self.c_online.isChecked(), basemap=self.t_base.currentData(), dem=self.t_dem.currentData(),
                                    dem_file=self.t_demf.text().strip(), catasto=self.t_cat.isChecked(), buffer=self.t_buf.value(),
                                    profile_line=self.t_prof.isChecked(), align=self.t_align.isChecked(),
                                    lidar_path=self.t_lidar.text().strip()),
@@ -425,6 +439,7 @@ class SpeleoMapDialog(QDialog):
         st.setValue(self._sk + "viewer_points", int(self.v3dn.value()))
         st.setValue(self._sk + "terrain_profile", "true" if self.t_prof.isChecked() else "false")
         st.setValue(self._sk + "terrain_align", "true" if self.t_align.isChecked() else "false")
+        self.c_online.setChecked(False)
         self.run.setEnabled(False)
 
         def prog(msg):

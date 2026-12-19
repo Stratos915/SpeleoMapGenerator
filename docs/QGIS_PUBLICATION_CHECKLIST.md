@@ -31,6 +31,7 @@ See [technical audit of 2026-12-18](TECHNICAL_AUDIT_2026-12-18.md) for evidence 
 
 - [ ] Inventory plugin source, data files, vendored libraries and license notices.
 - [ ] Audit imports, error handling, path handling, temporary files, external calls, and private-data exposure.
+  - Implemented terrain archive, explicit online permission and local DEM hardening in 1.2.1; see [terrain security validation](TERRAIN_SECURITY_2026-12-19.md). Full security scanner, live services and general file-path/resource review remain.
 - [ ] Review geometry/CRS/unit checks; never assign an assumed CRS without explicit user confirmation.
   - Implemented shared LAS CRS preflight in the candidate; see [CRS validation](CRS_VALIDATION_2026-12-18.md). Live QGIS 3.40.6 WKT integration now passed; independent measurement and cross-platform checks remain.
 - [ ] Validate plan, longitudinal profile, cross-sections, drawn traces, multi-cave view, PDF/DXF/project exports. Compare independent expected measurements.
@@ -43,13 +44,13 @@ See [technical audit of 2026-12-18](TECHNICAL_AUDIT_2026-12-18.md) for evidence 
 
 ## Stage 3 — distribution package
 
-- [ ] Finalize compatibility and release version. Experimental candidate 1.2.0 prepared; Linux QGIS 3.40.6 tested, other target platforms pending.
+- [ ] Finalize compatibility and release version. Experimental candidate 1.2.1 prepared; Linux QGIS 3.40.6 tested, other target platforms pending.
 - [x] Update candidate changelog and ensure the built ZIP contains the package directory as its only top-level root, with metadata.txt, __init__.py, LICENSE and icon.
-- [x] Inspect archive structure for hidden directories, cache files, private survey data, unexpected binaries, nested archives and vendored-license compliance. Candidate ZIP contains 35 validated files and is below 25 MB. Formal credential/security scanning remains pending.
-- [x] Candidate ZIP content compared byte for byte to source files; reproducible build script and checksum in [package validation](PACKAGE_VALIDATION_2026-12-19.md). Existing dist ZIP and feed preserved. Plan migration away from ZIP in source repository before official submission.
+- [x] Inspect archive structure for hidden directories, cache files, private survey data, unexpected binaries, nested archives and vendored-license compliance. Candidate ZIP contains 36 validated files and is below 25 MB. Formal credential/security scanning remains pending.
+- [x] Candidate ZIP content compared byte for byte to source files; reproducible build script and current checksum in [terrain security validation](TERRAIN_SECURITY_2026-12-19.md). Existing dist ZIP and feed preserved. Plan migration away from ZIP in source repository before official submission.
 - [ ] Run security and formatting checks locally when available (e.g. Bandit, secret detection); record exact commands and findings. QGIS's own security results still determine submission eligibility.
 - [ ] Install the **exact** candidate ZIP using full QGIS desktop Plugin Manager in a clean profile.
-  - Native QGIS Python ZIP extraction, plugin discovery/load/unload and 49 regressions plus live layouts passed against extracted candidate files; desktop installer and other platforms still pending.
+  - Native QGIS Python ZIP extraction, plugin discovery/load/unload and 61 regressions plus live layouts and local terrain tests passed against extracted candidate files; desktop installer and other platforms still pending.
 
 ## Stage 4 — author approval and official submission
 

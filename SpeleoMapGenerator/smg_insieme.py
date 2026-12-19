@@ -446,10 +446,11 @@ def process_new_part(p, cfg, step):
     """Elabora un LAS non ancora elaborato come grotta singola (stesse impostazioni della finestra principale),
     nella sottocartella della parte; restituisce il nome del gruppo creato nel progetto."""
     from .speleomap_engine import generate
+    from .smg_util import slug
     d = dict(cfg.get("part_defaults") or {})
     title = (p.get("title") or os.path.splitext(os.path.basename(p["las"]))[0]).strip()
     step("Elaborazione della parte %s (%s)..." % (p["label"], title))
-    out = os.path.join(cfg["out_dir"], "parti", title.replace(" ", "_").replace("'", ""))
+    out = os.path.join(cfg["out_dir"], "parti", slug(title))
     params = dict(las_path=p["las"], crs=cfg["crs"], crs_confirmed=cfg.get("crs_confirmed") is True, grid=cfg.get("grid", True), cave_name=title, location=d.get("location", ""),
                   authors=d.get("authors", ""), survey_date=d.get("survey_date", ""), station_step=2.0, section_step=5.0,
                   section_thickness=0.10, profile_halfwidth=0.30, out_dir=out, axis_layer=p.get("axis_layer"),
@@ -457,7 +458,7 @@ def process_new_part(p, cfg, step):
                   entrance_latlon=None, entrance_alt=None, group=d.get("group", ""), logo=d.get("logo", ""),
                   drafter=d.get("drafter", ""), instruments=d.get("instruments", "Scansione LiDAR"), grade="n.d.",
                   oggetto="Pianta - Profilo longitudinale - Sezioni",
-                  terrain=dict(enable=True, basemap=d.get("basemap", "esri"), dem="auto", dem_file="", catasto=False,
+                  terrain=dict(enable=True, allow_online=cfg.get("allow_online") is True, basemap=d.get("basemap", "esri"), dem="auto", dem_file="", catasto=False,
                                buffer=30, profile_line=True, align=False, lidar_path=""),
                   entrance_style=None, viewer3d=False, viewer_points=1000000,
                   survey_type=p.get("kind") or "grotta", gallery_below=2.5, gallery_layer=None, access_layer=None,
@@ -471,6 +472,7 @@ def build_all(cfg, progress=None):
     """cfg: name, out_dir, crs, prefix, parts=[dict(group, label, title, las)],
     connections=[dict(las, label, mode, rot, de, dn, dz, raggio)], pdf, las, viewer3d, meta (cartiglio)."""
     from .smg_union import build_union
+    from .smg_util import slug
     from . import smg_export_3d as X
     step = progress or (lambda m: None)
     name, out_dir, crs = cfg["name"], cfg["out_dir"], cfg["crs"]
@@ -478,7 +480,7 @@ def build_all(cfg, progress=None):
     crs_notes = validate_inputs(input_paths(cfg["parts"], cfg.get("connections") or [], cfg["prefix"], crs),
                     crs, confirmed=cfg.get("crs_confirmed") is True)
     os.makedirs(out_dir, exist_ok=True)
-    safe = name.replace(" ", "_").replace("'", "")
+    safe = slug(name)
     report = ["Rilievo d'insieme '%s' - SpeleoMap Generator - %s" % (name, datetime.date.today().strftime("%d/%m/%Y")), ""]
     report.extend(["CRS %s confermato dall'operatore; nessuna riproiezione." % crs.authid()]
                   + ["Metadati CRS mancanti: %s" % note for note in crs_notes] + [""])
@@ -495,9 +497,9 @@ def build_all(cfg, progress=None):
                 tg = np.vstack([L["xyz"][:: max(1, len(L["xyz"]) // 800000)] for L in lasd]) if lasd else None
                 x, how, _ = place_connection(L0, dict(p, mode=mode), tg, progress=step)
                 title = (p.get("title") or os.path.splitext(os.path.basename(p["las"]))[0]).strip()
-                d = os.path.join(out_dir, "parti", title.replace(" ", "_").replace("'", ""))
+                d = os.path.join(out_dir, "parti", slug(title))
                 os.makedirs(d, exist_ok=True)
-                pl = os.path.join(d, title.replace(" ", "_").replace("'", "") + "_posizionato.las")
+                pl = os.path.join(d, slug(title) + "_posizionato.las")
                 las_write(pl, [(L0, x, 0)])
                 p = dict(p, las=pl)
             else:
@@ -555,9 +557,9 @@ def build_all(cfg, progress=None):
         L0 = lasd[i]
         pl = P["las"]
         if abs(pl_["dz"]) >= 0.03:
-            d = os.path.join(out_dir, "parti", P["title"].replace(" ", "_").replace("'", ""))
+            d = os.path.join(out_dir, "parti", slug(P["title"]))
             os.makedirs(d, exist_ok=True)
-            pl = os.path.join(d, P["title"].replace(" ", "_").replace("'", "") + "_quota_ingresso.las")
+            pl = os.path.join(d, slug(P["title"]) + "_quota_ingresso.las")
             las_write(pl, [(L0, L0["xyz"] + np.array([0.0, 0.0, pl_["dz"]]), 0)])
         q = dict(pl_["src"], las=pl, title=P["title"], group="", entrance=pl_["est"] or "",
                  kind=pl_["src"].get("kind") or P["meta"].get("survey_type") or "grotta",
@@ -616,7 +618,7 @@ def build_all(cfg, progress=None):
                                                                    c["how"].split(":")[0]) for c in conns))
         u = build_union([dict(label=P["label"], title=P["title"], group=P["group"], length=P["length"]) for P in parts],
                         name, out_dir, crs, info_extra=info, meta=cfg.get("meta"),
-                        layout_name="%s%s" % (cfg["prefix"], name), extras=extras, grid=cfg.get("grid", True))
+                        layout_name="%s%s" % (cfg["prefix"], name), extras=extras, grid=cfg.get("grid", True), allow_online=cfg.get("allow_online") is True)
         res["pdf"] = u["pdf"]
         res["keep"] += u.get("keep", [])
         if cfg.get("qgz", True):
@@ -624,7 +626,7 @@ def build_all(cfg, progress=None):
             try:
                 from .smg_qgz import export_project
                 res["qgz"] = export_project(out_dir, safe, name, crs, groups=[P["group"] for P in parts],
-                                            layouts=[u["layout"]], extra_layers=res["keep"], progress=step)
+                                            layouts=[u["layout"]], extra_layers=res["keep"], progress=step, allow_online=cfg.get("allow_online") is True)
             except Exception as e:
                 step("Progetto QGIS non creato (%s)" % e)
     if cfg.get("viewer3d", True):

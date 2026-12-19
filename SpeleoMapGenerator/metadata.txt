@@ -2,7 +2,7 @@
 name=SpeleoMap Generator
 description=Generate cave maps, longitudinal profiles and cross-sections from LAS point clouds, with PDF and DXF export.
 about=Automated cave cartography from georeferenced LAS point clouds. Generate a plan, longitudinal profile and cross-sections, export to PDF, editable DXF and a QGIS project. Create sections and profiles along user-drawn traces, and combine multiple caves with a browser-based 3D view. Requires NumPy and SciPy in the QGIS Python environment. QGIS 3.40 or later in the 3.x series is the target; QGIS 4 is not yet supported.
-version=1.2.0
+version=1.2.1
 qgisMinimumVersion=3.40
 qgisMaximumVersion=3.99
 author=Stratos Diakatos Arvanitis
@@ -15,5 +15,6 @@ repository=https://github.com/Stratos915/SpeleoMapGenerator
 tracker=https://github.com/Stratos915/SpeleoMapGenerator/issues
 experimental=True
 deprecated=False
-changelog=1.2.0 - Experimental approval candidate: LAS/CRS validation, metric and missing-data handling, optional synchronized PDF/DXF grid, local metric profiles and sections, printable scale bars, paginated tables, declared UIS grade, offline 3D assets, provisional icon and license notices.
+changelog=1.2.1 - Terrain safety: selective bounded LiDAR ZIP reading, local-only defaults, explicit per-operation consent for external map services, HTTPS requests, local GeoTIFF validation and output extent limits.
+    1.2.0 - Experimental approval candidate: LAS/CRS validation, metric and missing-data handling, optional synchronized PDF/DXF grid, local metric profiles and sections, printable scale bars, paginated tables, declared UIS grade, offline 3D assets, provisional icon and license notices.
     1.1 - Initial external distribution.

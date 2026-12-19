@@ -26,6 +26,7 @@ from .smg_export_cave import write_svx, write_compass_dat, build_shots
 from .smg_metrics import chainages, numeric, profile_metrics, shot_totals
 from .smg_layout_rules import grade_or_unknown
 from .smg_version import VERSION
+from .smg_terrain_security import terrain_policy
 from .smg_input_las import *  # noqa: F401,F403
 from .smg_geometry import *  # noqa: F401,F403
 from .smg_layers import *  # noqa: F401,F403
@@ -727,7 +728,9 @@ def generate(params, progress=None):
                           grid=show_grid, north=True, meta=dict(meta, tav="1 di %d" % n_tav), legend=plan_leg)
 
     # ---------------- DEM (scaricato una sola volta: serve al profilo e all'inquadramento)
-    tparams = params.get("terrain") or {}
+    tparams = terrain_policy(params.get("terrain"))
+    if tparams.get("enable") and not tparams["allow_online"]:
+        step("Terreno: modalita' locale; nessun servizio cartografico online autorizzato.")
     _dem_cache = {}
 
     def _get_dem():
@@ -742,8 +745,9 @@ def generate(params, progress=None):
             _ll = las_ll or gps
             _ita = bool(_ll and in_italy(_ll[0], _ll[1]))
             _lp = (tparams.get("lidar_path") or "").strip()
+            online = tparams["allow_online"]
             if dsrc == "auto":
-                dsrc = ("lidar" if _lp else "tinitaly") if _ita else "copernicus"
+                dsrc = "lidar" if _lp else (("tinitaly" if _ita else "copernicus") if online else "offline")
             if not dsrc:
                 return None, None
             _bb = QgsRectangle(outline.boundingBox())
@@ -767,11 +771,14 @@ def generate(params, progress=None):
                 if _loc:
                     dsrc = "locale"
                     step("DEM locale trovato: %s" % os.path.basename(_loc))
-            # LiDAR nazionale (MASE): quali tavole coprono l'area, scritto in un file accanto alle tavole
-            if _ita:
+            if dsrc == "offline":
+                _dem_cache["err"] = "Nessun GeoTIFF locale disponibile; servizi online non autorizzati."
+                return None, _dem_cache["err"]
+            # LiDAR nazionale: il quadro d'unione richiede autorizzazione esplicita.
+            if _ita and online and dsrc != "file" and dsrc != "locale":
                 try:
                     from .smg_terrain import lidar_index, lidar_report
-                    _tiles = lidar_index(dem_ext, crs)
+                    _tiles = lidar_index(dem_ext, crs, allow_online=online)
                     lidar_report(_tiles, os.path.join(out_dir, "%s_lidar_tavole.txt" % base), name)
                     _dem_cache["lidar_tiles"] = _tiles
                     if _tiles and dsrc != "lidar":
@@ -782,28 +789,28 @@ def generate(params, progress=None):
                 try:
                     from .smg_terrain import lidar_dem
                     _fill = None
-                    try:
-                        _fill, _r = tinitaly_dem(dem_ext, crs, os.path.join(out_dir, "%s_dem_tinitaly.tif" % base))
-                    except Exception:
-                        _fill = None
+                    if online and _ita:
+                        try:
+                            _fill, _r = tinitaly_dem(dem_ext, crs, os.path.join(out_dir, "%s_dem_tinitaly.tif" % base), allow_online=online)
+                        except Exception:
+                            _fill = None
                     dem_tif, (zmn, zmx), _cov = lidar_dem(_lp, dem_ext, crs, dem_tif, res=1.0, fill=_fill)
                     _dem_cache["lidar_cover"] = _cov
                     step("DTM LiDAR 1 m: copre il %.0f%% dell'area%s" % (_cov * 100, ", il resto da TINITALY" if _cov < 0.999 and _fill else ""))
                 except Exception as _e:
-                    step("LiDAR non usato (%s): uso TINITALY" % _e)
-                    dsrc = "tinitaly"
+                    raise RuntimeError("LiDAR locale non utilizzato: %s" % _e) from _e
             if dsrc == "locale":
                 dem_tif, (zmn, zmx) = file_dem(_loc, dem_ext, crs, dem_tif)
             if dsrc == "file":
                 dem_tif, (zmn, zmx) = file_dem(tparams.get("dem_file") or "", dem_ext, crs, dem_tif)
             elif dsrc == "tinitaly":
                 try:
-                    dem_tif, (zmn, zmx) = tinitaly_dem(dem_ext, crs, dem_tif)
+                    dem_tif, (zmn, zmx) = tinitaly_dem(dem_ext, crs, dem_tif, allow_online=online)
                 except Exception as _e:
                     step("TINITALY non disponibile (%s): uso Copernicus" % _e)
                     dsrc = "copernicus"
             if dsrc == "copernicus":
-                dem_tif, (zmn, zmx) = copernicus_dem(dem_ext, crs, dem_tif)
+                dem_tif, (zmn, zmx) = copernicus_dem(dem_ext, crs, dem_tif, allow_online=online)
             _dem_cache["res"] = (dsrc, dem_tif, zmn, zmx)
         except Exception as e:
             _dem_cache["err"] = str(e)
@@ -993,7 +1000,7 @@ def generate(params, progress=None):
 
     # ---------------- CONTESTO TERRENO: tavola di inquadramento (Fase 6)
     terrain_info = {}
-    tparams = params.get("terrain") or {}
+    tparams = terrain_policy(params.get("terrain"))
     if tparams.get("enable"):
         step("Contesto terreno (basemap, DEM, ombreggiatura, curve)...")
         from .smg_terrain import (basemap_layer, copernicus_dem, hillshade, contour_interval, contours, style_contours,
@@ -1078,7 +1085,7 @@ def generate(params, progress=None):
         except Exception as _e:
             step("Inquadramento: simbolo ingressi non spostato (%s)" % _e)
             entrance_t = entrance
-        bm, bcred = basemap_layer(tparams.get("basemap") or "")
+        bm, bcred = basemap_layer(tparams.get("basemap") or "", allow_online=tparams["allow_online"])
         if bm is not None:
             credits.append(bcred)
         cat_l = cat_leg = None
@@ -1092,7 +1099,7 @@ def generate(params, progress=None):
                 _hw, _hh = _fw * _sc / 2000.0 * 1.05, _fh * _sc / 2000.0 * 1.05
                 _cext = QgsRectangle(_c.x() - _hw, _c.y() - _hh, _c.x() + _hw, _c.y() + _hh)
                 step("Particelle catastali (Agenzia delle Entrate)...")
-                cat_l = catasto_it_raster(_cext, crs, os.path.join(out_dir, "%s_catasto.tif" % base))
+                cat_l = catasto_it_raster(_cext, crs, os.path.join(out_dir, "%s_catasto.tif" % base), allow_online=tparams["allow_online"])
             except Exception as _e:
                 step("Particelle catastali non disponibili (%s)" % _e)
                 cat_l = None
@@ -1236,7 +1243,7 @@ def generate(params, progress=None):
         step("Progetto QGIS esportabile...")
         try:
             from .smg_qgz import export_project
-            qgz = export_project(out_dir, base, name, crs, groups=[gname], layouts=[lname], progress=step)
+            qgz = export_project(out_dir, base, name, crs, groups=[gname], layouts=[lname], progress=step, allow_online=tparams["allow_online"])
         except Exception as e:
             step("Progetto QGIS non creato (%s)" % e)
     # parametri essenziali accanto alle tavole: servono al rilievo d'insieme per ritrovare il LAS della parte

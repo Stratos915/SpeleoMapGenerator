@@ -5,6 +5,7 @@ against a profile containing an existing SpeleoMapGenerator installation.
 The script installs the exact ZIP through QGIS's native installer, opens each
 menu dialog, unloads and starts the plugin again.
 """
+import configparser
 import hashlib
 import json
 import os
@@ -21,6 +22,10 @@ from qgis import utils as qutils
 
 NAME = "SpeleoMapGenerator"
 ZIP = Path(os.environ["SMG_CANDIDATE_ZIP"]).resolve()
+with zipfile.ZipFile(ZIP) as archive:
+    expected = configparser.ConfigParser(interpolation=None)
+    expected.read_string(archive.read("SpeleoMapGenerator/metadata.txt").decode("utf-8"))
+    EXPECTED_VERSION = expected["general"]["version"]
 RESULT = Path(os.environ["SMG_TEST_RESULT"]).resolve()
 PROFILE = os.environ.get("SMG_HEADLESS_PROFILE")
 report = {"mode": "PyQGIS with Qt menu fixture" if PROFILE else "desktop QGIS", "zip_sha256": hashlib.sha256(ZIP.read_bytes()).hexdigest(),
@@ -42,7 +47,10 @@ def open_modal(action, expected_class):
                    if isinstance(w, QDialog) and w.isVisible()]
         for dialog in dialogs:
             if dialog.__class__.__name__ == expected_class:
-                observed.append(dialog.windowTitle())
+                if getattr(dialog, "c_online", None) is None or dialog.c_online.isChecked():
+                    observed.append(False)
+                else:
+                    observed.append(dialog.windowTitle())
                 dialog.reject()
                 return
         if QApplication.activeModalWidget() is not None:
@@ -50,7 +58,7 @@ def open_modal(action, expected_class):
 
     QTimer.singleShot(250, dismiss)
     action.trigger()
-    check(bool(observed), f"{expected_class} opened through actual QAction")
+    check(bool(observed) and isinstance(observed[0], str), f"{expected_class} opened with online consent off")
     return observed[0]
 
 
@@ -87,7 +95,7 @@ def run():
         sys.path.insert(0, str(plugins_path))
         qutils.updateAvailablePlugins()
         check(NAME in qutils.available_plugins, "native QGIS plugin discovery")
-        check(qutils.pluginMetadata(NAME, "version") == "1.2.0", "QGIS metadata parsed")
+        check(qutils.pluginMetadata(NAME, "version") == EXPECTED_VERSION, "QGIS metadata parsed")
     else:
         from pyplugin_installer import instance
         from pyplugin_installer.installer_data import HOME_PLUGIN_PATH
@@ -110,14 +118,14 @@ def run():
     from SpeleoMapGenerator.smg_version import VERSION
     check(Path(SpeleoMapGenerator.__file__).resolve().is_relative_to(install_dir),
           "runtime imports installed plugin, not source checkout")
-    check(VERSION == "1.2.0", "runtime version 1.2.0")
+    check(VERSION == EXPECTED_VERSION, "runtime version " + EXPECTED_VERSION)
     check(all(a is not None and not a.icon().isNull() for a in
               (plugin.action, plugin.action_ins, plugin.action_tr)), "three menu actions with valid icons")
-    check("1.2.0" in open_modal(plugin.action, "SpeleoMapDialog"), "main dialog shows candidate version")
+    check(EXPECTED_VERSION in open_modal(plugin.action, "SpeleoMapDialog"), "main dialog shows candidate version")
     open_modal(plugin.action_ins, "InsiemeDialog")
     plugin.action_tr.trigger()
     QApplication.processEvents()
-    check(plugin.dlg_tr is not None and plugin.dlg_tr.isVisible(), "TracceDialog opened non-modally")
+    check(plugin.dlg_tr is not None and plugin.dlg_tr.isVisible() and not plugin.dlg_tr.c_online.isChecked(), "TracceDialog opened non-modally")
     check(qutils.unloadPlugin(NAME) and NAME not in qutils.active_plugins,
           "plugin unloaded")
     check(plugin.dlg_tr is None and all(a is None for a in

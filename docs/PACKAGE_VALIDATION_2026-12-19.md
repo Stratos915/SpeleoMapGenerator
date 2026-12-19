@@ -1,5 +1,7 @@
 # Experimental package candidate 1.2.0 — 2026-12-19
 
+Historical report. Candidate 1.2.1 supersedes this private testing package; see [terrain security validation](TERRAIN_SECURITY_2026-12-19.md) for updated evidence.
+
 **Not submitted or approved by QGIS.** Candidate only; the stable `main`
 branch, its ZIP and its external repository feed are intentionally unchanged.
 The version is set to **1.2.0** and marked experimental in metadata. The

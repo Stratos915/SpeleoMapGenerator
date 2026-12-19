@@ -7,6 +7,7 @@ tracce (A-A', B-B'... o i nomi scritti nel campo 'nome') e sviluppa ogni profilo
 Il primo profilo e' il profilo longitudinale principale (stazioni, quote, terreno); gli altri vanno sotto, nella
 stessa tavola. La finestra resta aperta mentre si disegna."""
 import os
+from .smg_util import slug
 import traceback
 
 from qgis.PyQt.QtCore import Qt
@@ -141,6 +142,10 @@ class TracceDialog(QDialog):
         self.c_grid = QCheckBox("Griglia metrica nelle tavole PDF/DXF")
         self.c_grid.setChecked(QgsSettings().value(SK + "grid", "true") == "true")
         f.addRow("", self.c_grid)
+        self.c_online = QCheckBox("Consenti servizi cartografici online per questa elaborazione")
+        self.c_online.setChecked(False)
+        self.c_online.setToolTip("I servizi esterni ricevono l'area geografica richiesta (coordinate/estensione e indirizzo IP). Senza consenso si usano solo DEM locali. Le basemap online possono restare nel QGZ.")
+        f.addRow("", self.c_online)
         self.c_3d = QCheckBox("Vista 3D percorribile")
         self.c_3d.setChecked(True)
         f.addRow("", self.c_3d)
@@ -274,7 +279,7 @@ class TracceDialog(QDialog):
             QMessageBox.information(self, TITLE, "Disegna almeno una sezione o un profilo (o scegli i layer).")
             return
         name = self.name.text().strip() or os.path.splitext(os.path.basename(las))[0]
-        out = self.out.text().strip() or os.path.join(_out_base(), name.replace(" ", "_").replace("'", ""))
+        out = self.out.text().strip() or os.path.join(_out_base(), slug(name))
         st = QgsSettings()
         for k, val in (("tr_las", las), ("tr_name", name), ("tr_out", self.out.text().strip()), ("tr_th", self.th.value()),
                        ("tr_phw", self.phw.value()), ("tr_ent", self.ent.text().strip())):
@@ -297,12 +302,13 @@ class TracceDialog(QDialog):
                       group=st.value(SK + "group", ""), logo=st.value(SK + "logo", ""),
                       drafter=st.value(SK + "drafter", ""), instruments=st.value(SK + "instruments", "Scansione LiDAR"),
                       grade="n.d.", oggetto="Pianta - Profili - Sezioni",
-                      terrain=dict(enable=True, basemap=st.value(SK + "terrain_base", "esri"), dem="auto", dem_file="",
+                      terrain=dict(enable=True, allow_online=self.c_online.isChecked(), basemap=st.value(SK + "terrain_base", "esri"), dem="auto", dem_file="",
                                    catasto=False, buffer=30, profile_line=True, align=False, lidar_path=""),
                       entrance_style=None, viewer3d=self.c_3d.isChecked(), viewer_points=1000000, survey_type="grotta",
                       gallery_below=2.5, gallery_layer=None, access_layer=None, access_quota=None, shift_mode="none",
                       known_point=None, shift_dx=0, shift_dy=0, shift_rot=0,
                       section_lines=section_lines, extra_profiles=extra)
+        self.c_online.setChecked(False)
         self.b_run.setEnabled(False)
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:

@@ -15,6 +15,7 @@ from qgis.core import (Qgis, QgsProject, QgsPrintLayout, QgsLayoutItemPage, QgsL
 from .smg_layers import mem_layer, add_rows, style_marker, label
 from .smg_layout import add_page
 from .smg_version import VERSION
+from .smg_util import slug
 
 
 def _group_layers(root, gname):
@@ -45,7 +46,7 @@ def _relabel_entrances(lyr, prefix, crs, name):
     return m
 
 
-def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_name=None, extras=None, grid=True):
+def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_name=None, extras=None, grid=True, allow_online=False):
     """parts: [dict(label='A', title='Rodini', group='SpeleoMap DEV - Rodini', length=..., entr_z=[...])].
     extras: elementi di riferimento esterni alle grotte (sentieri, tetti...): [dict(layer=QgsVectorLayer, legend='...')],
     disegnati sotto le grotte nella pianta d'insieme e nell'inquadramento."""
@@ -161,7 +162,10 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
     # ---- inquadramento d'insieme
     tp = next((p for p in P if "Contesto terreno" in p["L"]), None)
     if tp is not None:
-        T = tp["L"]["Contesto terreno"]
+        T = dict(tp["L"]["Contesto terreno"])
+        if allow_online is not True:
+            T.pop("Esri World Imagery", None)
+            T.pop("OpenStreetMap", None)
         lay, tleg = [], []
         for p in P:
             ct = p["L"].get("Contesto terreno", {})
@@ -177,7 +181,7 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
         # DEM, ombreggiatura e curve di livello su tutta la tavola di inquadramento (non solo attorno a una parte)
         dem_note = "DEM e curve dalla parte %s." % tp["label"]
         try:
-            ctr, cl, sh, dem_note2 = _context_terrain(bb, crs, out_dir, name, keep)
+            ctr, cl, sh, dem_note2 = _context_terrain(bb, crs, out_dir, name, keep, allow_online=allow_online)
             T = dict(T)
             T["curve di livello"] = cl
             # sopra l'ortofoto niente ombreggiatura (coprirebbe l'immagine); senza ortofoto si usa quella nuova
@@ -193,11 +197,12 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
                 lay.append(T[k])
         if T.get("curve di livello") is not None:
             tleg.append((T["curve di livello"], "Curve di livello"))
+        imagery = " Immagini (c) Esri, Maxar, Earthstar Geographics." if T.get("Esri World Imagery") is not None else (" (c) OpenStreetMap contributors." if T.get("OpenStreetMap") is not None else "")
         add_page(layout, idx, crs, lay, bb, None, name, "INQUADRAMENTO", info,
-                 "Inquadramento delle parti sul terreno. Immagini (c) Esri, Maxar, Earthstar Geographics;\n" + dem_note,
+                 "Inquadramento delle parti sul terreno." + imagery + "\n" + dem_note,
                  grid=grid, north=True, meta=dict(meta, tav="%d di %d" % (idx + 1, n_tav)), legend=tleg)
 
-    pdf = os.path.join(out_dir, "%s.pdf" % name.replace(" ", "_").replace("'", ""))
+    pdf = os.path.join(out_dir, "%s.pdf" % slug(name))
     st = QgsLayoutExporter.PdfExportSettings()
     st.dpi = 300
     st.rasterizeWholeImage = False
@@ -207,7 +212,7 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
         raise RuntimeError("Esportazione PDF fallita (codice %s)" % res)
     return dict(pdf=pdf, layout=lname, pages=layout.pageCollection().pageCount(), gaps=gaps, total=tot, keep=keep)
 
-def _context_terrain(bb, crs, out_dir, name, keep):
+def _context_terrain(bb, crs, out_dir, name, keep, *, allow_online=False):
     """DEM (TINITALY in Italia, altrimenti Copernicus GLO-30) su tutta l'area della tavola di inquadramento,
     con ombreggiatura e curve di livello. Restituisce (dem_tif, curve, ombreggiatura, nota)."""
     from qgis.core import QgsCoordinateTransform, QgsCoordinateReferenceSystem
@@ -224,18 +229,20 @@ def _context_terrain(bb, crs, out_dir, name, keep):
     e = QgsRectangle(c.x() - w * 0.56, c.y() - h * 0.56, c.x() + w * 0.56, c.y() + h * 0.56)
     tr = QgsCoordinateTransform(crs, QgsCoordinateReferenceSystem("EPSG:4326"), QgsProject.instance())
     ll = tr.transform(c)
-    base = os.path.join(out_dir, name.replace(" ", "_").replace("'", ""))
+    base = os.path.join(out_dir, slug(name))
     tif = base + "_dem_inquadramento.tif"
     from .smg_terrain import local_dem, file_dem
     loc = local_dem(e, crs)
     if loc:
         tif, (mn, mx) = file_dem(loc, e, crs, tif)
         note = "DEM e curve: DEM locale %s, su tutta la tavola." % os.path.basename(loc)
+    elif allow_online is not True:
+        raise PermissionError("Nessun DEM locale per la tavola d'insieme; servizi online non autorizzati.")
     elif in_italy(ll.y(), ll.x()):
-        tif, (mn, mx) = tinitaly_dem(e, crs, tif)
+        tif, (mn, mx) = tinitaly_dem(e, crs, tif, allow_online=allow_online)
         note = "DEM e curve: TINITALY 1.1 (INGV, CC BY 4.0) su tutta la tavola."
     else:
-        tif, (mn, mx) = copernicus_dem(e, crs, tif)
+        tif, (mn, mx) = copernicus_dem(e, crs, tif, allow_online=allow_online)
         note = "DEM e curve: Copernicus GLO-30 (c) DLR/Airbus, ESA, su tutta la tavola."
     hs = hillshade(tif, base + "_ombreggiatura_inquadramento.tif")
     iv = max(1, min(contour_interval(mx - mn), 2 if (mx - mn) < 150 else 5))   # curve fitte come nelle tavole delle parti

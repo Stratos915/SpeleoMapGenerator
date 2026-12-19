@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """SpeleoMap Generator - finestra RILIEVO D'INSIEME (piu' grotte + scansioni di collegamento)."""
 import os
+from .smg_util import slug
 import traceback
 
 from qgis.PyQt.QtCore import Qt
@@ -127,6 +128,10 @@ class InsiemeDialog(QDialog):
         h.addWidget(self.c_grid)
         h.addStretch(1)
         v.addLayout(h)
+        self.c_online = QCheckBox("Consenti servizi cartografici online per questa elaborazione")
+        self.c_online.setChecked(False)
+        self.c_online.setToolTip("I servizi esterni ricevono l'area geografica richiesta (coordinate/estensione e indirizzo IP). Senza consenso si usano solo DEM locali. Le basemap online possono restare nel QGZ.")
+        v.addWidget(self.c_online)
         self.msg = QLabel("")
         self.msg.setWordWrap(True)
         v.addWidget(self.msg)
@@ -408,7 +413,7 @@ class InsiemeDialog(QDialog):
             QMessageBox.information(self, TITLE, "Spunta almeno una parte.")
             return
         name = self.name.text().strip() or "Rilievo d'insieme"
-        out = self.out.text().strip() or os.path.join(_out_base(), name.replace(" ", "_").replace("'", ""))
+        out = self.out.text().strip() or os.path.join(_out_base(), slug(name))
         st = QgsSettings()
         st.setValue(SK + "ins_name", name)
         st.setValue(SK + "ins_out", self.out.text().strip())
@@ -420,7 +425,7 @@ class InsiemeDialog(QDialog):
         part_defaults = dict(authors=st.value(SK + "authors", ""), group=meta["group"], logo=meta["logo"],
                              drafter=st.value(SK + "drafter", ""), instruments=st.value(SK + "instruments", "Scansione LiDAR"),
                              grade=st.value(SK + "grade", ""), basemap=st.value(SK + "terrain_base", "esri"))
-        cfg = dict(name=name, out_dir=out, crs=self.crs.crs(), prefix=PREFIX, parts=parts, connections=self._conns(),
+        cfg = dict(name=name, out_dir=out, allow_online=self.c_online.isChecked(), crs=self.crs.crs(), prefix=PREFIX, parts=parts, connections=self._conns(),
                    part_defaults=part_defaults, level_parts=self.lv_parts.text().strip(),
                    level_z=(self.lv_z.text().strip().replace(",", ".") or None),
                    pdf=self.c_pdf.isChecked(), grid=self.c_grid.isChecked(), las=self.c_las.isChecked(), viewer3d=self.c_3d.isChecked(),
@@ -428,6 +433,7 @@ class InsiemeDialog(QDialog):
         if not self._confirm_crs(parts, cfg["connections"]):
             return
         cfg["crs_confirmed"] = True
+        self.c_online.setChecked(False)
         self.b_run.setEnabled(False)
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
