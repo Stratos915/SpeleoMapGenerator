@@ -30,9 +30,9 @@ SpeleoMap Generator is an open-source QGIS plugin for cave cartography from geor
 
 4. Reload repositories, find **SpeleoMap Generator** and install it.
 
-Alternatively, download the unchanged [stable 1.1 ZIP](https://raw.githubusercontent.com/Stratos915/SpeleoMapGenerator/4450abbb295e62e8357e41a71f645ca1c7428fb7/dist/SpeleoMapGenerator.zip) from the original version's immutable Git commit and use Plugins → Manage and Install Plugins → Install from ZIP. A development branch does not update that package automatically. The experimental 1.2.3 candidate is separate: see [security preflight and submission readiness](docs/SECURITY_PREFLIGHT_2026-12-19.md). The 1.2.2 candidate introduced localization: see [bilingual interface and validation](docs/LOCALIZATION_VALIDATION_2026-12-19.md). The earlier 1.2.1 candidate is documented in the [terrain security validation](docs/TERRAIN_SECURITY_2026-12-19.md) and [candidate build and validation](docs/PACKAGE_VALIDATION_2026-12-19.md) for reproducible packaging, test evidence, and limitations.
+Alternatively, download the unchanged [stable 1.1 ZIP](https://github.com/Stratos915/SpeleoMapGenerator/releases/download/v1.1/SpeleoMapGenerator.zip) from the version-specific GitHub Release and use Plugins → Manage and Install Plugins → Install from ZIP. A development branch does not update that package automatically. The experimental 1.2.3 candidate is separate: see [security preflight and submission readiness](docs/SECURITY_PREFLIGHT_2026-12-19.md). The 1.2.2 candidate introduced localization: see [bilingual interface and validation](docs/LOCALIZATION_VALIDATION_2026-12-19.md). The earlier 1.2.1 candidate is documented in the [terrain security validation](docs/TERRAIN_SECURITY_2026-12-19.md) and [candidate build and validation](docs/PACKAGE_VALIDATION_2026-12-19.md) for reproducible packaging, test evidence, and limitations.
 
-**Distribution preparation:** this branch removes the tracked ZIP from its current source tree. The staged feed retains the stable 1.1 version and uses its original commit as a transitional download address. The permanent release-asset migration and merge require author approval. See [distribution migration](docs/DISTRIBUTION_MIGRATION_2026-12-19.md).
+**Distribution preparation:** this branch removes the tracked ZIP from its current source tree. The staged feed retains the stable 1.1 version and now points to the byte-identical verified v1.1 Release asset. The main feed is still unchanged; merge and official submission require separate author approval. See [distribution migration](docs/DISTRIBUTION_MIGRATION_2026-12-19.md).
 
 ### Privacy and terrain (experimental candidate 1.2.1)
 
@@ -79,7 +79,7 @@ Gli aggiornamenti distribuiti tramite il repository personale compariranno nella
 
 ## Installazione da ZIP
 
-Scaricare lo [ZIP stabile 1.1](https://raw.githubusercontent.com/Stratos915/SpeleoMapGenerator/4450abbb295e62e8357e41a71f645ca1c7428fb7/dist/SpeleoMapGenerator.zip), conservato nel commit originale → QGIS → *Plugin* → *Gestisci e installa plugin* → *Installa da ZIP*.
+Scaricare lo [ZIP stabile 1.1](https://github.com/Stratos915/SpeleoMapGenerator/releases/download/v1.1/SpeleoMapGenerator.zip), pubblicato su GitHub Releases → QGIS → *Plugin* → *Gestisci e installa plugin* → *Installa da ZIP*.
 
 La [migrazione della distribuzione](docs/DISTRIBUTION_MIGRATION_2026-12-19.md) è preparata nel ramo di sviluppo: il feed resta invariato per gli utenti su main. La 1.2.3 non è distribuita automaticamente.
 
