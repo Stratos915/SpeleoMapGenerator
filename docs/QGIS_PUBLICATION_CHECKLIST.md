@@ -44,17 +44,17 @@ See [technical audit of 2026-12-18](TECHNICAL_AUDIT_2026-12-18.md) for evidence 
 
 ## Stage 3 — distribution package
 
-- [ ] Finalize compatibility and release version. Experimental candidate 1.2.1 prepared; Linux QGIS 3.40.6 tested, other target platforms pending.
+- [ ] Finalize compatibility and release version. Experimental candidate 1.2.3 prepared; Linux QGIS 3.40.6 tested, other target platforms pending.
 - [x] Update candidate changelog and ensure the built ZIP contains the package directory as its only top-level root, with metadata.txt, __init__.py, LICENSE and icon.
-- [x] Inspect archive structure for hidden directories, cache files, private survey data, unexpected binaries, nested archives and vendored-license compliance. Candidate ZIP contains 36 validated files and is below 25 MB. Formal credential/security scanning remains pending.
+- [x] Inspect archive structure for hidden directories, cache files, private survey data, unexpected binaries, nested archives and vendored-license compliance. Candidate 1.2.3 ZIP contains 38 validated files and is below 25 MB. Limited custom AST, secret-pattern and archive check: 0 flags. Formal credential/security scanning remains pending.
 - [x] Candidate ZIP content compared byte for byte to source files; reproducible build script and current checksum in [terrain security validation](TERRAIN_SECURITY_2026-12-19.md). Existing dist ZIP and feed preserved. Plan migration away from ZIP in source repository before official submission.
 - [ ] Run security and formatting checks locally when available (e.g. Bandit, secret detection); record exact commands and findings. QGIS's own security results still determine submission eligibility.
 - [ ] Install the **exact** candidate ZIP using full QGIS desktop Plugin Manager in a clean profile.
-  - Native QGIS Python ZIP extraction, plugin discovery/load/unload and 61 regressions plus live layouts and local terrain tests passed against extracted candidate files; desktop installer and other platforms still pending.
+  - Native QGIS Python ZIP extraction, plugin discovery/load/unload and 74 regressions plus live layouts and local terrain tests passed against extracted candidate files; desktop installer and other platforms still pending.
 
 ## Stage 4 — author approval and official submission
 
-- [ ] Produce a final readiness report with evidence, limitations and the tested ZIP checksum.
+- [x] Produce a pre-submission readiness report with evidence, limitations and the tested ZIP checksum: [1.2.3 security preflight](SECURITY_PREFLIGHT_2026-12-19.md). **Not ready for upload** until the remaining gates are completed.
 - [ ] Obtain explicit author approval before merging/publishing; sign in to the official portal and upload only the approved package.
 - [ ] Inspect automated QGIS security scan; remediate critical findings and submit a new version if required.
 - [ ] Respond to reviewer feedback and verify installation via the official plugin manager after approval.

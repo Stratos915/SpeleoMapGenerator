@@ -461,7 +461,7 @@ class InsiemeDialog(QDialog):
         try:
             res = build_all(cfg, progress=self._progress)
             _KEEP.extend(res.get("keep", []))
-            lines = [tr("Rilievo d'insieme creato in %s") % out]
+            lines = [tr("Rilievo d'insieme creato in %s") % res["out_dir"]]
             for k, t in (("pdf", tr("Tavole PDF")), ("las", tr("LAS d'insieme")), ("viewer3d", tr("Vista 3D"))):
                 if res.get(k):
                     lines.append("%s: %s" % (t, os.path.basename(res[k])))

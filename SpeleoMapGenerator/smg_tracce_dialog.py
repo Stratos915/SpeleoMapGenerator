@@ -314,7 +314,7 @@ class TracceDialog(QDialog):
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             res = generate(params, progress=self._progress)
-            lines = [tr("Fatto: %d sezioni, %d profili. Risultati in %s") % (res.get("sections", 0), len(profs), out)]
+            lines = [tr("Fatto: %d sezioni, %d profili. Risultati in %s") % (res.get("sections", 0), len(profs), res["out_dir"])]
             if res.get("pdf"):
                 lines.append(tr("Tavole PDF: %s") % os.path.basename(res["pdf"]))
             if res.get("qgz"):

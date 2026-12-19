@@ -29,18 +29,36 @@ def las_read(path):
 
 def las_write(path, items):
     """items: [(las_dict, xyz_nuove, point_source_id)] con lo stesso formato di punto. Scrive un LAS unico."""
+    if not items or any(len(x) == 0 for _, x, _ in items):
+        raise ValueError(tr("L'unione LAS richiede almeno una scansione non vuota."))
     L0 = items[0][0]
     for L, _, _ in items[1:]:
         if L["fmt"] != L0["fmt"] or L["rl"] != L0["rl"]:
             raise RuntimeError(tr("Le scansioni hanno formati di punto diversi (%s): esportale tutte con lo stesso programma.")
                                % ", ".join(os.path.basename(i[0]["path"]) for i in items))
+    # Waveform records reference external/embedded packets that this writer cannot preserve.
+    if L0["fmt"] in (4, 5, 9, 10):
+        raise ValueError(tr("L'unione LAS con dati waveform non e' supportata."))
+    from .smg_las_header import _MIN_RECORD
+    if L0["rl"] != _MIN_RECORD[L0["fmt"]]:
+        raise ValueError(tr("L'unione LAS con record estesi non e' supportata."))
+    for L, x, sid in items:
+        if len(x) != len(L["rec"]) or np.shape(x)[1:] != (3,) or not np.isfinite(x).all():
+            raise ValueError(tr("Coordinate LAS d'insieme non valide."))
+        if not isinstance(sid, (int, np.integer)) or not 0 <= sid <= 65535:
+            raise ValueError(tr("Identificativo sorgente LAS fuori intervallo."))
     xyz = np.vstack([x for _, x, _ in items])
     of = np.floor(xyz.mean(axis=0))
+    if not np.isfinite(of).all():
+        raise ValueError(tr("Coordinate LAS d'insieme non valide."))
     psid_off = 20 if L0["fmt"] >= 6 else 18
     recs = []
     for L, x, sid in items:
         r = L["rec"].copy()
-        q = np.round((x - of) / 1e-4).astype("<i4")
+        quantized = np.round((x - of) / 1e-4)
+        if not np.isfinite(quantized).all() or np.any(quantized < -2147483648) or np.any(quantized > 2147483647):
+            raise ValueError(tr("Coordinate LAS d'insieme fuori intervallo: riduci l'estensione."))
+        q = quantized.astype("<i4")
         r[:, :12] = q.view(np.uint8).reshape(len(q), 12)
         r[:, psid_off:psid_off + 2] = np.full(len(q), sid, "<u2").view(np.uint8).reshape(len(q), 2)
         recs.append(r)
@@ -49,20 +67,27 @@ def las_write(path, items):
     h = bytearray(L0["header"])
     struct.pack_into("<3d", h, 131, 1e-4, 1e-4, 1e-4)
     struct.pack_into("<3d", h, 155, *of)
-    struct.pack_into("<I", h, 107, n if n < 2 ** 32 else 0)
-    struct.pack_into("<5I", h, 111, n if n < 2 ** 32 else 0, 0, 0, 0, 0)
-    struct.pack_into("<6d", h, 179, xyz[:, 0].max(), xyz[:, 0].min(), xyz[:, 1].max(), xyz[:, 1].min(),
-                     xyz[:, 2].max(), xyz[:, 2].min())
+    return_numbers = rec[:, 14] & (15 if L0["fmt"] >= 6 else 7)
+    counts = np.bincount(return_numbers, minlength=16)[1:16].astype(np.uint64)
+    legacy = n if L0["fmt"] < 6 and n < 2**32 else 0
+    struct.pack_into("<I", h, 107, legacy)
+    struct.pack_into("<5I", h, 111, *([int(c) for c in counts[:5]] if legacy else [0]*5))
+    if L0["minor"] >= 3:
+        struct.pack_into("<Q", h, 227, 0)  # no waveform packets written
+    qxyz = rec[:, :12].copy().view("<i4").reshape(-1, 3)
+    extrema = [(qxyz[:, i].max() * 1e-4 + of[i], qxyz[:, i].min() * 1e-4 + of[i]) for i in range(3)]
+    struct.pack_into("<6d", h, 179, *(v for pair in extrema for v in pair))
+    del qxyz
     evlrs = ()
     if L0["minor"] >= 4 and len(h) >= 375:
         struct.pack_into("<Q", h, 247, n)
-        struct.pack_into("<15Q", h, 255, n, *([0] * 14))
+        struct.pack_into("<15Q", h, 255, *(int(c) for c in counts))
         from .smg_las_crs import read_projection
         evlrs = read_projection(L0["path"]).evlrs
         struct.pack_into("<QI", h, 235, len(h) + rec.nbytes if evlrs else 0, len(evlrs))
-    with open(path, "wb") as fh:
+    with open(path, "xb") as fh:
         fh.write(bytes(h))
-        fh.write(rec.tobytes())
+        rec.tofile(fh)
         for evlr in evlrs:
             fh.write(evlr)
     return n
@@ -478,9 +503,13 @@ def build_all(cfg, progress=None):
     step = progress or (lambda m: None)
     name, out_dir, crs = cfg["name"], cfg["out_dir"], cfg["crs"]
     from .smg_crs_guard import validate_inputs
-    crs_notes = validate_inputs(input_paths(cfg["parts"], cfg.get("connections") or [], cfg["prefix"], crs),
-                    crs, confirmed=cfg.get("crs_confirmed") is True)
-    os.makedirs(out_dir, exist_ok=True)
+    paths = input_paths(cfg["parts"], cfg.get("connections") or [], cfg["prefix"], crs)
+    crs_notes = validate_inputs(paths, crs, confirmed=cfg.get("crs_confirmed") is True)
+    from .smg_las_header import read_las_header, check_raw_budget
+    check_raw_budget(read_las_header(p) for p in paths)
+    from .smg_output_security import prepare_run_directory
+    out_dir = prepare_run_directory(out_dir)
+    cfg = dict(cfg, out_dir=out_dir)
     safe = slug(name)
     report = ["Rilievo d'insieme '%s' - SpeleoMap Generator - %s" % (name, datetime.date.today().strftime("%d/%m/%Y")), ""]
     report.extend(["CRS %s confermato dall'operatore; nessuna riproiezione." % crs.authid()]
@@ -584,7 +613,7 @@ def build_all(cfg, progress=None):
     for j, c in enumerate(conns):
         report.append("  %d = %s: %s - %s" % (len(parts) + j, c.get("label") or "collegamento",
                                              os.path.basename(c["las"]), c["how"]))
-    res = dict(connections=[dict(las=c["las"], how=c["how"], vals=c["vals"]) for c in conns])
+    res = dict(out_dir=out_dir, connections=[dict(las=c["las"], how=c["how"], vals=c["vals"]) for c in conns])
     las_out = os.path.join(out_dir, safe + "_tutte_le_scansioni.las")
     if cfg.get("las", True) or cfg.get("viewer3d", True):
         step(tr("Scrittura del LAS d'insieme..."))

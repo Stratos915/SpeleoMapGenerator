@@ -27,6 +27,23 @@ def tr(source):
 
 
 ENGLISH = {
+    "Il file da copiare non e' un file regolare.": 'The source must be a regular file.',
+    'Troppi file con lo stesso nome nella cartella risultati.': 'Too many files with the same name in the output folder.',
+    "Esiste gia' un progetto esportato nella cartella.": 'An exported project already exists in this folder.',
+    'Il limite dei punti per il visualizzatore deve essere compreso tra 1 e 4000000.': 'The viewer point limit must be between 1 and 4000000.',
+    "L'unione LAS richiede almeno una scansione non vuota.": 'LAS merging requires at least one non-empty scan.',
+    'Formato dei punti non compatibile con la versione LAS.': 'Point format incompatible with the LAS version.',
+    'La cartella risultati deve essere una cartella reale, non un file o un link.': 'The output folder must be a real directory, not a file or link.',
+    'Il LAS deve essere un file regolare.': 'The LAS must be a regular file.',
+    'Limite campioni planimetrici non valido.': 'Invalid plan sample limit.',
+    "Intestazione LAS troppo grande per l'unione.": 'LAS header too large for merging.',
+    "Rilievo d'insieme troppo grande per il limite di memoria: suddividi le scansioni.": 'Combined survey exceeds the memory budget: split the scans.',
+    "L'unione LAS con dati waveform non e' supportata.": 'Merging waveform LAS data is unsupported.',
+    "L'unione LAS con record estesi non e' supportata.": 'Merging LAS with extra record bytes is unsupported.',
+    "Coordinate LAS d'insieme non valide.": 'Invalid combined LAS coordinates.',
+    'Identificativo sorgente LAS fuori intervallo.': 'LAS point source ID out of range.',
+    "Coordinate LAS d'insieme fuori intervallo: riduci l'estensione.": 'Combined LAS coordinates out of range: reduce the extent.',
+
     "Libreria 3D mancante o incompleta: %s. Reinstalla il plugin da un pacchetto completo.": "Missing or incomplete 3D library: %s. Reinstall the plugin from a complete package.",
     '\n\nMetadati mancanti (non equivalgono a georeferenziazione):\n': '\n\nMissing metadata (not equivalent to georeferencing):\n',
     '\n\nRapporto misure: ': '\n\nMeasurement report: ',

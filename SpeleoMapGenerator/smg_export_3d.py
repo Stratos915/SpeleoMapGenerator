@@ -37,27 +37,28 @@ def _three_sources():
 
 def read_las_sample(path, max_points=400000, seed=0):
     """Sottoinsieme casuale (riproducibile) dei punti del LAS con X, Y, Z e colore RGB se presente."""
-    from .smg_las_header import read_las_header, point_records, record_xyz
-    if not isinstance(max_points, (int, np.integer)) or max_points < 1:
-        raise ValueError(tr("Il limite dei punti per il visualizzatore deve essere un intero positivo."))
+    from .smg_las_header import read_las_header, point_records, record_xyz, MAX_VIEWER_POINTS
+    if not isinstance(max_points, (int, np.integer)) or not 1 <= max_points <= MAX_VIEWER_POINTS:
+        raise ValueError(tr("Il limite dei punti per il visualizzatore deve essere compreso tra 1 e 4000000."))
     header = read_las_header(path)
     fmt, rec_len, n = header.point_format, header.record_length, header.point_count
     mm = point_records(path, header)
     if n > max_points:
         idx = np.sort(np.random.default_rng(seed).choice(n, max_points, replace=False))
-        rec = np.asarray(mm[idx])
+        selection = idx
     else:
-        rec = np.asarray(mm[:])
-    del mm
-    xyz = record_xyz(rec, header)
+        selection = slice(None)
+    # Index only the columns we need, not arbitrary-sized extra bytes.
+    xyz = record_xyz(mm[:, :12][selection], header)
     rgb_off = {2: 20, 3: 28, 5: 28, 7: 30, 8: 30, 10: 30}.get(fmt)
     rgb = None
     if rgb_off is not None and rec_len >= rgb_off + 6:
-        c = np.ascontiguousarray(rec[:, rgb_off:rgb_off + 6]).view("<u2").reshape(-1, 3).astype(np.float64)
+        c = np.ascontiguousarray(mm[:, rgb_off:rgb_off + 6][selection]).view("<u2").reshape(-1, 3).astype(np.float64)
         if c.max() > 255:
             c = c / 256.0
         if c.max() > 0:
             rgb = np.clip(c, 0, 255).astype(np.uint8)
+    del mm
     return xyz, rgb, n
 
 

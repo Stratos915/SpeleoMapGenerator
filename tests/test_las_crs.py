@@ -184,7 +184,7 @@ class MetadataTests(unittest.TestCase):
             spec.loader.exec_module(module)
         for evlrs in ([], [record(2112, b"projected", True)]):
             src = self.file(evlrs=evlrs)
-            dest = Path(self.temp.name) / "output.las"
+            dest = Path(self.temp.name) / ("output_%d.las" % len(evlrs))
             raw = module.las_read(src)
             self.assertEqual(module.las_write(dest, [(raw, raw["xyz"], 1)]), 2)
             self.assertEqual(read_projection(dest), read_projection(src))

@@ -30,7 +30,7 @@ SpeleoMap Generator is an open-source QGIS plugin for cave cartography from geor
 
 4. Reload repositories, find **SpeleoMap Generator** and install it.
 
-Alternatively, download the existing [stable ZIP](https://github.com/Stratos915/SpeleoMapGenerator/blob/main/dist/SpeleoMapGenerator.zip) from the main branch and use Plugins → Manage and Install Plugins → Install from ZIP. A development branch does not update that package automatically. The experimental 1.2.2 candidate is separate: see [bilingual interface and validation](docs/LOCALIZATION_VALIDATION_2026-12-19.md). The earlier 1.2.1 candidate is documented in the [terrain security validation](docs/TERRAIN_SECURITY_2026-12-19.md) and [candidate build and validation](docs/PACKAGE_VALIDATION_2026-12-19.md) for reproducible packaging, test evidence, and limitations.
+Alternatively, download the existing [stable ZIP](https://github.com/Stratos915/SpeleoMapGenerator/blob/main/dist/SpeleoMapGenerator.zip) from the main branch and use Plugins → Manage and Install Plugins → Install from ZIP. A development branch does not update that package automatically. The experimental 1.2.3 candidate is separate: see [security preflight and submission readiness](docs/SECURITY_PREFLIGHT_2026-12-19.md). The 1.2.2 candidate introduced localization: see [bilingual interface and validation](docs/LOCALIZATION_VALIDATION_2026-12-19.md). The earlier 1.2.1 candidate is documented in the [terrain security validation](docs/TERRAIN_SECURITY_2026-12-19.md) and [candidate build and validation](docs/PACKAGE_VALIDATION_2026-12-19.md) for reproducible packaging, test evidence, and limitations.
 
 ### Privacy and terrain (experimental candidate 1.2.1)
 
@@ -59,7 +59,7 @@ Plugin QGIS per la **cartografia speleologica automatizzata**: da una nuvola di 
 - sezioni e profili lungo **tracce disegnate** dall'utente;
 - **rilievo d'insieme** di più grotte con collegamenti e **vista 3D** percorribile nel browser.
 
-Requisiti: **QGIS 3.40 o successivo nella serie 3.x** (compatibilità con QGIS 4 non ancora validata); librerie NumPy e SciPy disponibili nell'ambiente Python di QGIS. La candidata sperimentale 1.2.2 è stata testata su Linux / QGIS 3.40.6; verifiche macOS e Windows ancora da eseguire.
+Requisiti: **QGIS 3.40 o successivo nella serie 3.x** (compatibilità con QGIS 4 non ancora validata); librerie NumPy e SciPy disponibili nell'ambiente Python di QGIS. La candidata sperimentale 1.2.3 è stata testata su Linux / QGIS 3.40.6; verifiche macOS e Windows ancora da eseguire.
 
 **Privacy e terreno (candidata 1.2.1):** l'elaborazione del terreno e' locale per impostazione predefinita. Il consenso online va dato per ogni elaborazione: i servizi ricevono l'estensione geografica richiesta e l'IP. Le basemap online possono restare collegate al progetto esportato. DEM locali: GeoTIFF a banda singola con georeferenziazione interna o ZIP di queste tavole.
 
@@ -86,7 +86,9 @@ Menu *Plugin* → *SpeleoMap Generator*:
 - **Rilievo d'insieme** – più grotte e collegamenti, vista 3D;
 - **Sezioni e profili a scelta** – su tracce disegnate.
 
-**Candidata 1.2.2:** dal menu del plugin scegliere **Lingua interfaccia / Interface language…** e selezionare Italiano o English. La preferenza resta nel profilo QGIS. Le etichette delle tavole e gli identificativi tecnici mantengono le convenzioni precedenti. Il [rapporto di localizzazione](docs/LOCALIZATION_VALIDATION_2026-12-19.md) contiene i risultati dei test. La guida 1.2.1 resta utilizzabile per i parametri; in italiano, nella candidata 1.2.2 la voce Generate Cave Map è ora Genera mappa della grotta.
+**Candidata 1.2.3:** la [verifica di sicurezza](docs/SECURITY_PREFLIGHT_2026-12-19.md) descrive i nuovi limiti LAS, la protezione dei risultati e i controlli ancora da completare.
+
+**Interfaccia introdotta nella candidata 1.2.2:** dal menu del plugin scegliere **Lingua interfaccia / Interface language…** e selezionare Italiano o English. La preferenza resta nel profilo QGIS. Le etichette delle tavole e gli identificativi tecnici mantengono le convenzioni precedenti. Il [rapporto di localizzazione](docs/LOCALIZATION_VALIDATION_2026-12-19.md) contiene i risultati dei test. La guida 1.2.1 resta utilizzabile per i parametri; in italiano, nella candidata 1.2.2 la voce Generate Cave Map è ora Genera mappa della grotta.
 
 ## Segnalazioni
 

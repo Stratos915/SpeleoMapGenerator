@@ -52,8 +52,8 @@ def generate(params, progress=None):
         if lyr is not None and (not lyr.isValid() or not lyr.crs().isValid()):
             raise ValueError(tr("Layer di input non valido o senza CRS: %s.") % key)
     name = (params.get("cave_name") or "Grotta").strip()
-    out_dir = params["out_dir"]
-    os.makedirs(out_dir, exist_ok=True)
+    from .smg_output_security import prepare_run_directory
+    out_dir = prepare_run_directory(params["out_dir"])
     st_step = float(params.get("station_step") or 2.0)
     sec_step = float(params.get("section_step") or 5.0)
     th = float(params.get("section_thickness") or 0.10)
@@ -63,11 +63,8 @@ def generate(params, progress=None):
     for note in crs_notes:
         step(tr("Metadati CRS mancanti: %s") % note)
     step(tr("Lettura LAS..."))
-    x, y, z = read_las(las)
-    n_all = len(x)
-    if n_all > 2000000:
-        k = int(math.ceil(n_all / 2000000.0))
-        x, y, z = x[::k], y[::k], z[::k]
+    from .smg_las_header import sample_plan_xyz
+    (x, y, z), n_all = sample_plan_xyz(las)
     step(tr("Punti letti: %d") % n_all)
 
     # ---------------- RILIEVO: correzione della posizione, soglia d'accesso, gallerie (Fase 7)
@@ -1257,7 +1254,7 @@ def generate(params, progress=None):
     except Exception:
         pass
     step(tr("Fatto."))
-    return dict(pdf=pdf, dxf=[dxf_plan, dxf_prof, dxf_sec], gpkg=gpkg, layout=lname,
+    return dict(out_dir=out_dir, pdf=pdf, dxf=[dxf_plan, dxf_prof, dxf_sec], gpkg=gpkg, layout=lname,
                 n_points=n_all, length=L, svx=svx_path, dat=dat_path, terrain=terrain_info, entrance=ent_name, entrance_z=(round(ent_z, 2) if ent_z is not None else None), entrance_latlon_las=las_ll, gps_scarto=(round(scarto, 2) if scarto is not None else None), depth=(round(depth, 2) if depth is not None else None), rise=(round(rise, 2) if rise is not None else None), metrics=metrics, metric_file=metric_path, cave_export_note=cave_export_note, sections=len(sections), pages=layout.pageCollection().pageCount(), scales=(sc_plan, sc_prof, sc_sec), viewer3d=viewer3d, qgz=qgz,
                 survey_type=prep["kind"], access_xy=((round(ent_pt.x(), 3), round(ent_pt.y(), 3)) if prep.get("access") else None),
                 access_src=prep.get("access_src"), threshold_raw=prep.get("threshold_raw"),
