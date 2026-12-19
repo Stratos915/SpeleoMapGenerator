@@ -6,6 +6,7 @@ Ogni parte e' un gruppo 'SpeleoMap ... - <nome>' del progetto (generato dal plug
   2.. profilo e sezioni di ogni parte
   ul. inquadramento d'insieme (se una parte ha il contesto terreno)
 """
+from .smg_i18n import tr
 import datetime
 import os
 
@@ -21,7 +22,7 @@ from .smg_util import slug
 def _group_layers(root, gname):
     g = root.findGroup(gname)
     if g is None:
-        raise RuntimeError("Gruppo '%s' non trovato nel progetto: genera prima la parte con il plugin." % gname)
+        raise RuntimeError(tr("Gruppo '%s' non trovato nel progetto: genera prima la parte con il plugin.") % gname)
     out = {}
     for sg in g.children():
         sub = sg.name() if not hasattr(sg, "layer") else ""
@@ -209,7 +210,7 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
     st.textRenderFormat = Qgis.TextRenderFormat.AlwaysText
     res = QgsLayoutExporter(layout).exportToPdf(pdf, st)
     if res != QgsLayoutExporter.Success:
-        raise RuntimeError("Esportazione PDF fallita (codice %s)" % res)
+        raise RuntimeError(tr("Esportazione PDF fallita (codice %s)") % res)
     return dict(pdf=pdf, layout=lname, pages=layout.pageCollection().pageCount(), gaps=gaps, total=tot, keep=keep)
 
 def _context_terrain(bb, crs, out_dir, name, keep, *, allow_online=False):
@@ -237,7 +238,7 @@ def _context_terrain(bb, crs, out_dir, name, keep, *, allow_online=False):
         tif, (mn, mx) = file_dem(loc, e, crs, tif)
         note = "DEM e curve: DEM locale %s, su tutta la tavola." % os.path.basename(loc)
     elif allow_online is not True:
-        raise PermissionError("Nessun DEM locale per la tavola d'insieme; servizi online non autorizzati.")
+        raise PermissionError(tr("Nessun DEM locale per la tavola d'insieme; servizi online non autorizzati."))
     elif in_italy(ll.y(), ll.x()):
         tif, (mn, mx) = tinitaly_dem(e, crs, tif, allow_online=allow_online)
         note = "DEM e curve: TINITALY 1.1 (INGV, CC BY 4.0) su tutta la tavola."

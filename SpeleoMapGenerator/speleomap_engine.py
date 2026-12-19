@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """SpeleoMap Generator - MOTORE: orchestrazione (input -> geometrie -> layer -> tavole -> export).
 Le funzioni di supporto sono nei moduli smg_*.py."""
+from .smg_i18n import tr
 import os
 import math
 import struct
@@ -49,7 +50,7 @@ def generate(params, progress=None):
     for key in ("axis_layer", "access_layer", "gallery_layer"):
         lyr = params.get(key)
         if lyr is not None and (not lyr.isValid() or not lyr.crs().isValid()):
-            raise ValueError("Layer di input non valido o senza CRS: %s." % key)
+            raise ValueError(tr("Layer di input non valido o senza CRS: %s.") % key)
     name = (params.get("cave_name") or "Grotta").strip()
     out_dir = params["out_dir"]
     os.makedirs(out_dir, exist_ok=True)
@@ -58,16 +59,16 @@ def generate(params, progress=None):
     th = float(params.get("section_thickness") or 0.10)
     phw = float(params.get("profile_halfwidth") or 0.30)
 
-    step("CRS %s verificato dall'operatore; nessuna riproiezione." % crs.authid())
+    step(tr("CRS %s verificato dall'operatore; nessuna riproiezione.") % crs.authid())
     for note in crs_notes:
-        step("Metadati CRS mancanti: %s" % note)
-    step("Lettura LAS...")
+        step(tr("Metadati CRS mancanti: %s") % note)
+    step(tr("Lettura LAS..."))
     x, y, z = read_las(las)
     n_all = len(x)
     if n_all > 2000000:
         k = int(math.ceil(n_all / 2000000.0))
         x, y, z = x[::k], y[::k], z[::k]
-    step("Punti letti: %d" % n_all)
+    step(tr("Punti letti: %d") % n_all)
 
     # ---------------- RILIEVO: correzione della posizione, soglia d'accesso, gallerie (Fase 7)
     from .smg_ipogei import prepare_survey
@@ -80,12 +81,12 @@ def generate(params, progress=None):
     cell = max(0.1, min(0.5, max(ext_w, ext_h) / 250.0))
 
     # ---------------- PIANTA
-    step("Contorno in pianta...")
+    step(tr("Contorno in pianta..."))
     outline = occupancy_polygon(x, y, cell, min_count=2, min_area=max(1.0, cell * cell * 20))
     if outline is None:
-        raise RuntimeError("Impossibile ricavare il contorno della grotta dai punti.")
+        raise RuntimeError(tr("Impossibile ricavare il contorno della grotta dai punti."))
 
-    step("Asse della grotta...")
+    step(tr("Asse della grotta..."))
     axis_pts = None
     al = params.get("axis_layer")
     if al is not None and al.isValid() and al.featureCount() > 0:
@@ -123,7 +124,7 @@ def generate(params, progress=None):
     plan_pts = points_layer("punti_pianta", crs, x[::dec], y[::dec], "150,150,150", 0.12)
 
     # ---------------- SEZIONI
-    step("Sezioni trasversali...")
+    step(tr("Sezioni trasversali..."))
     local_crs = drawing_crs()
     show_grid = bool(params.get("grid", True))
     sec_pos = []
@@ -150,7 +151,7 @@ def generate(params, progress=None):
         along = rx * d[0] + ry * d[1]
         m = (np.abs(along) <= th) & (t >= -0.5) & (t <= ln + 0.5)
         if m.sum() < 30:
-            step("Sezione %s: troppo pochi punti lungo la traccia (spostala sulla grotta)" % us.get("lab", k + 1))
+            step(tr("Sezione %s: troppo pochi punti lungo la traccia (spostala sulla grotta)") % us.get("lab", k + 1))
             continue
         tt, zz = t[m], z[m]
         # incrocio con l'asse della grotta: li' va lo zero della sezione (linea rossa), come nelle sezioni automatiche
@@ -243,7 +244,7 @@ def generate(params, progress=None):
     style_line(sec_roof, "0,110,160", 0.35)
 
     # ---------------- PROFILO LONGITUDINALE
-    step("Profilo longitudinale...")
+    step(tr("Profilo longitudinale..."))
     zm = float(z.min())
     mslab = np.abs(o_all) <= phw
     dec2 = max(1, len(x) // 60000)
@@ -256,7 +257,7 @@ def generate(params, progress=None):
         s2, o2, L2 = project_on_polyline(V2, x, y)
         m2 = (np.abs(o2) <= phw) & (s2 >= 0) & (s2 <= L2)
         if m2.sum() < 50:
-            step("Profilo %s: troppo pochi punti lungo la linea" % pl.get("lab", k + 2))
+            step(tr("Profilo %s: troppo pochi punti lungo la linea") % pl.get("lab", k + 2))
             continue
         oy = -(k + 1) * _gap
         extra_prof.append(dict(lab=(pl.get("lab") or "Profilo %d" % (k + 2)), s=s2[m2], z=z[m2] + oy, L=L2, oy=oy,
@@ -317,7 +318,7 @@ def generate(params, progress=None):
         fnd = [f for f in st_feats if str(f["station_id"]).lower() == t]
         if fnd:
             return fnd[0]
-        step("Stazione d'ingresso '%s' non trovata: ignorata" % tok.strip())
+        step(tr("Stazione d'ingresso '%s' non trovata: ignorata") % tok.strip())
         return None
     ent_list = []
     for _tok in (_re.split(r"[,;]", ent_req) if ent_req else [""]):
@@ -353,9 +354,9 @@ def generate(params, progress=None):
     metrics = profile_metrics(samples, L, ent_z)
     depth, rise = metrics["depth_observed_m"], metrics["rise_observed_m"]
     if ent_z is None:
-        step("Quota ingresso non determinata: quote relative e dislivelli dall'ingresso non disponibili.")
+        step(tr("Quota ingresso non determinata: quote relative e dislivelli dall'ingresso non disponibili."))
     if not metrics["complete"]:
-        step("Profilo incompleto: %.1f%% di progressiva con coppie di quote valide; sviluppo 3D totale non determinato."
+        step(tr("Profilo incompleto: %.1f%% di progressiva con coppie di quote valide; sviluppo 3D totale non determinato.")
              % (100 * metrics["coverage_fraction"]))
     # coordinate GPS dell'ingresso prese col telefono
     gps = params.get("entrance_latlon")
@@ -372,7 +373,7 @@ def generate(params, progress=None):
         add_rows(entrance_gps, [(QgsGeometry.fromPointXY(QgsPointXY(gE, gN)),
                                  ["Ingresso GPS", gps[0], gps[1], gps_alt, round(scarto, 2)])])
         if scarto > 100:
-            step("Attenzione: il punto GPS dista %.0f m dall'ingresso del rilievo: controlla coordinate e sistema di riferimento." % scarto)
+            step(tr("Attenzione: il punto GPS dista %.0f m dall'ingresso del rilievo: controlla coordinate e sistema di riferimento.") % scarto)
 
     # coordinate dell'ingresso ricavate dal LAS (se il rilievo e' georeferenziato, es. Scaniverse)
     las_ll = None
@@ -571,7 +572,7 @@ def generate(params, progress=None):
     label(prof_stl, "station_id", 6, around=False, color="#b00000")
 
     # ---------------- PROGETTO QGIS
-    step("Composizione tavole...")
+    step(tr("Composizione tavole..."))
     proj = QgsProject.instance()
     root = proj.layerTreeRoot()
     gname = "SpeleoMap - %s" % name
@@ -594,7 +595,7 @@ def generate(params, progress=None):
         (sec_labels, "sezioni_etichette"), (sec_axis, "sezioni_asse"), (sec_points, "sezioni_punti"),
         (sec_shape, "sezioni_profilo"), (sec_floor, "sezioni_pavimento"), (sec_roof, "sezioni_volta"),
         (prof_floor, "profilo_pavimento"), (prof_roof, "profilo_volta"), (prof_data, "profilo_dati"), (entrance, "ingresso"), (entrance_gps, "ingresso_gps"), (walls, "pareti"), (ent_lines, "ingressi_limite")])
-    step("Layer salvati in %s" % gpkg)
+    step(tr("Layer salvati in %s") % gpkg)
 
     grp = root.insertGroup(0, gname)
     g_plan = grp.addGroup("Pianta")
@@ -627,7 +628,7 @@ def generate(params, progress=None):
                 proj.addMapLayer(gal_raw_l, False)
                 g_raw.addLayer(gal_raw_l)
             except Exception as e:
-                step("Limite gallerie non salvato (%s)" % e)
+                step(tr("Limite gallerie non salvato (%s)") % e)
     g_prof.setItemVisibilityChecked(False)
     _n = root.findLayer(prof_data.id())
     if _n:
@@ -730,7 +731,7 @@ def generate(params, progress=None):
     # ---------------- DEM (scaricato una sola volta: serve al profilo e all'inquadramento)
     tparams = terrain_policy(params.get("terrain"))
     if tparams.get("enable") and not tparams["allow_online"]:
-        step("Terreno: modalita' locale; nessun servizio cartografico online autorizzato.")
+        step(tr("Terreno: modalita' locale; nessun servizio cartografico online autorizzato."))
     _dem_cache = {}
 
     def _get_dem():
@@ -770,7 +771,7 @@ def generate(params, progress=None):
                     _loc = None
                 if _loc:
                     dsrc = "locale"
-                    step("DEM locale trovato: %s" % os.path.basename(_loc))
+                    step(tr("DEM locale trovato: %s") % os.path.basename(_loc))
             if dsrc == "offline":
                 _dem_cache["err"] = "Nessun GeoTIFF locale disponibile; servizi online non autorizzati."
                 return None, _dem_cache["err"]
@@ -782,9 +783,9 @@ def generate(params, progress=None):
                     lidar_report(_tiles, os.path.join(out_dir, "%s_lidar_tavole.txt" % base), name)
                     _dem_cache["lidar_tiles"] = _tiles
                     if _tiles and dsrc != "lidar":
-                        step("LiDAR %.0f m disponibile per quest'area (%d tavole): elenco in %s_lidar_tavole.txt" % (_tiles[0]["res"], len(_tiles), base))
+                        step(tr("LiDAR %.0f m disponibile per quest'area (%d tavole): elenco in %s_lidar_tavole.txt") % (_tiles[0]["res"], len(_tiles), base))
                 except Exception as _e:
-                    step("Quadro d'unione LiDAR non consultabile (%s)" % _e)
+                    step(tr("Quadro d'unione LiDAR non consultabile (%s)") % _e)
             if dsrc == "lidar":
                 try:
                     from .smg_terrain import lidar_dem
@@ -796,9 +797,9 @@ def generate(params, progress=None):
                             _fill = None
                     dem_tif, (zmn, zmx), _cov = lidar_dem(_lp, dem_ext, crs, dem_tif, res=1.0, fill=_fill)
                     _dem_cache["lidar_cover"] = _cov
-                    step("DTM LiDAR 1 m: copre il %.0f%% dell'area%s" % (_cov * 100, ", il resto da TINITALY" if _cov < 0.999 and _fill else ""))
+                    step(tr("DTM LiDAR 1 m: copre il %.0f%% dell'area%s") % (_cov * 100, tr(", il resto da TINITALY") if _cov < 0.999 and _fill else ""))
                 except Exception as _e:
-                    raise RuntimeError("LiDAR locale non utilizzato: %s" % _e) from _e
+                    raise RuntimeError(tr("LiDAR locale non utilizzato: %s") % _e) from _e
             if dsrc == "locale":
                 dem_tif, (zmn, zmx) = file_dem(_loc, dem_ext, crs, dem_tif)
             if dsrc == "file":
@@ -807,7 +808,7 @@ def generate(params, progress=None):
                 try:
                     dem_tif, (zmn, zmx) = tinitaly_dem(dem_ext, crs, dem_tif, allow_online=online)
                 except Exception as _e:
-                    step("TINITALY non disponibile (%s): uso Copernicus" % _e)
+                    step(tr("TINITALY non disponibile (%s): uso Copernicus") % _e)
                     dsrc = "copernicus"
             if dsrc == "copernicus":
                 dem_tif, (zmn, zmx) = copernicus_dem(dem_ext, crs, dem_tif, allow_online=online)
@@ -819,11 +820,11 @@ def generate(params, progress=None):
     # linea del terreno sopra la grotta nel profilo (passo 6.5)
     prof_terr, terr_note, terr_rows, terr_info = None, "", [], {}
     if tparams.get("enable") and tparams.get("profile_line", True):
-        step("Linea del terreno nel profilo...")
+        step(tr("Linea del terreno nel profilo..."))
         _res, _err = _get_dem()
         if _res is None:
             if _err:
-                step("Linea del terreno: DEM non disponibile (%s)" % _err)
+                step(tr("Linea del terreno: DEM non disponibile (%s)") % _err)
         else:
             try:
                 from qgis.core import QgsRasterLayer
@@ -855,7 +856,7 @@ def generate(params, progress=None):
                 _ze = _zdem(ent_pt.x(), ent_pt.y())
                 _align = bool(tparams.get("align", True)) and _ze is not None and ent_z is not None
                 if bool(tparams.get("align", True)) and not _align:
-                    step("DEM non allineato: quota ingresso o DEM all'ingresso non disponibile.")
+                    step(tr("DEM non allineato: quota ingresso o DEM all'ingresso non disponibile."))
                 t_off = (ent_z - _ze) if _align else 0.0
                 tpts = []
                 for s_k in chainages(L, 0.5):
@@ -901,7 +902,7 @@ def generate(params, progress=None):
                                      cover_min=(round(min(covers), 2) if covers else None), cover_max=(round(max(covers), 2) if covers else None),
                                      residuals=[(a, round(b, 2)) for a, b in _res2])
             except Exception as e:
-                step("Linea del terreno non disegnata (%s)" % e)
+                step(tr("Linea del terreno non disegnata (%s)") % e)
                 prof_terr = None
 
     prof_layers = [prof_stl, prof_st, prof_floor, prof_roof, prof_pts, prof_shape, prof_bg]
@@ -933,7 +934,7 @@ def generate(params, progress=None):
 
 
     # ---------------- TABELLA POLIGONALE (passo 3.3b)
-    step("Tabella poligonale...")
+    step(tr("Tabella poligonale..."))
     from qgis.core import QgsDistanceArea, QgsCoordinateTransform
     da = QgsDistanceArea()
     da.setSourceCrs(crs, QgsProject.instance().transformContext())
@@ -1002,7 +1003,7 @@ def generate(params, progress=None):
     terrain_info = {}
     tparams = terrain_policy(params.get("terrain"))
     if tparams.get("enable"):
-        step("Contesto terreno (basemap, DEM, ombreggiatura, curve)...")
+        step(tr("Contesto terreno (basemap, DEM, ombreggiatura, curve)..."))
         from .smg_terrain import (basemap_layer, copernicus_dem, hillshade, contour_interval, contours, style_contours,
                                   tinitaly_dem, file_dem, in_italy, DEM_CREDITS, catasto_it_layer)
         from qgis.core import QgsRasterLayer
@@ -1013,7 +1014,7 @@ def generate(params, progress=None):
         hs_l = cont_l = None
         _res, _err = _get_dem()
         if _err:
-            step("Contesto terreno: DEM non disponibile (%s)" % _err)
+            step(tr("Contesto terreno: DEM non disponibile (%s)") % _err)
         dem_src = _res[0] if _res else None
         if dem_src:
             try:
@@ -1039,7 +1040,7 @@ def generate(params, progress=None):
                 credits.append(DEM_CREDITS.get(dem_src, "DEM") +
                                ("; quota DEM all'ingresso %.1f m" % zv if okz else ""))
             except Exception as e:
-                step("Contesto terreno: DEM non disponibile (%s)" % e)
+                step(tr("Contesto terreno: DEM non disponibile (%s)") % e)
         # contorno ben visibile sull'ortofoto (copia del layer, la pianta resta invariata)
         cave_t = QgsVectorLayer(gpkg + "|layername=outline", "contorno (inquadramento)", "ogr")
         cave_t.setRenderer(QgsSingleSymbolRenderer(QgsFillSymbol.createSimple(
@@ -1083,7 +1084,7 @@ def generate(params, progress=None):
                 entrance_t.commitChanges()
                 t_leg = [((entrance_t if lg[0] is entrance else lg[0]),) + tuple(lg[1:]) for lg in t_leg]
         except Exception as _e:
-            step("Inquadramento: simbolo ingressi non spostato (%s)" % _e)
+            step(tr("Inquadramento: simbolo ingressi non spostato (%s)") % _e)
             entrance_t = entrance
         bm, bcred = basemap_layer(tparams.get("basemap") or "", allow_online=tparams["allow_online"])
         if bm is not None:
@@ -1098,10 +1099,10 @@ def generate(params, progress=None):
                 _c = bb.center()
                 _hw, _hh = _fw * _sc / 2000.0 * 1.05, _fh * _sc / 2000.0 * 1.05
                 _cext = QgsRectangle(_c.x() - _hw, _c.y() - _hh, _c.x() + _hw, _c.y() + _hh)
-                step("Particelle catastali (Agenzia delle Entrate)...")
+                step(tr("Particelle catastali (Agenzia delle Entrate)..."))
                 cat_l = catasto_it_raster(_cext, crs, os.path.join(out_dir, "%s_catasto.tif" % base), allow_online=tparams["allow_online"])
             except Exception as _e:
-                step("Particelle catastali non disponibili (%s)" % _e)
+                step(tr("Particelle catastali non disponibili (%s)") % _e)
                 cat_l = None
             if cat_l is not None:
                 cat_leg = catasto_legend_layer(crs)
@@ -1137,7 +1138,7 @@ def generate(params, progress=None):
                 pk, _d = point_and_dir_at(V, rr["chainage"])
                 axis3d.append((float(rr["chainage"]), float(pk[0]), float(pk[1]), float(_zc[i]), float(ze)))
         else:
-            step("Asse 3D/visita non creati: pavimento o volta non determinati in tutto il profilo.")
+            step(tr("Asse 3D/visita non creati: pavimento o volta non determinati in tutto il profilo."))
         for f in st_feats:
             _sm = float(f["s_m"])
             _zf = value_at(samples, _sm, "z_floor")
@@ -1155,25 +1156,25 @@ def generate(params, progress=None):
                 g_3d.addLayer(_l)
             g_3d.setItemVisibilityChecked(False)
     except Exception as e:
-        step("Layer 3D non creati (%s)" % e)
+        step(tr("Layer 3D non creati (%s)") % e)
 
     # ---------------- EXPORT SPELEOLOGICO: Survex e Compass (Fase 4)
-    step("Export Survex e Compass...")
+    step(tr("Export Survex e Compass..."))
     cave_meta = dict(crs=crs.authid(), date=params.get("survey_date"), team=params.get("authors"), entrances=ent_names,
                      grade=params.get("grade"), instruments=params.get("instruments"))
     svx_path = dat_path = None
     cave_export_note = None
     try:
         if not metrics["complete"]:
-            raise ValueError("Profilo incompleto: poligonale 3D non esportabile.")
+            raise ValueError(tr("Profilo incompleto: poligonale 3D non esportabile."))
         svx_path = write_svx(os.path.join(out_dir, "%s.svx" % base), name, cave_st, ent_name, cave_meta)
         dat_path = write_compass_dat(os.path.join(out_dir, "%s.dat" % base), name, cave_st, cave_meta)
     except ValueError as exc:
-        cave_export_note = str(exc) + " Eventuali file precedenti non sono stati aggiornati."
+        cave_export_note = str(exc) + tr(" Eventuali file precedenti non sono stati aggiornati.")
         step(cave_export_note)
 
     # ---------------- EXPORT
-    step("Esportazione PDF e DXF...")
+    step(tr("Esportazione PDF e DXF..."))
     pdf = os.path.join(out_dir, "%s_pianta_profilo_sezioni.pdf" % base)
     exp = QgsLayoutExporter(layout)
     st = QgsLayoutExporter.PdfExportSettings()
@@ -1182,7 +1183,7 @@ def generate(params, progress=None):
     st.textRenderFormat = Qgis.TextRenderFormat.AlwaysText
     res = exp.exportToPdf(pdf, st)
     if res != QgsLayoutExporter.Success:
-        raise RuntimeError("Esportazione PDF fallita (codice %s)" % res)
+        raise RuntimeError(tr("Esportazione PDF fallita (codice %s)") % res)
 
     dxf_plan = os.path.join(out_dir, "%s_pianta.dxf" % base)
     dxf_prof = os.path.join(out_dir, "%s_profilo.dxf" % base)
@@ -1229,23 +1230,23 @@ def generate(params, progress=None):
         terrain_info["profile"] = terr_info
     viewer3d = None
     if params.get("viewer3d", True) and len(axis3d) > 1:
-        step("Visualizzatore 3D...")
+        step(tr("Visualizzatore 3D..."))
         try:
             from .smg_export_3d import write_viewer
             viewer3d = write_viewer(os.path.join(out_dir, "%s_3d.html" % base), las, axis3d, st3d, ent_names, name,
                                     crs.authid(), max_points=int(params.get("viewer_points") or 1000000),
                                     prep=(prep if (prep.get("is_gallery_raw") is not None or not prep["shift"].is_identity()) else None))
         except Exception as e:
-            step("Visualizzatore 3D non creato (%s)" % e)
+            step(tr("Visualizzatore 3D non creato (%s)") % e)
     # progetto QGIS autonomo nella cartella dei risultati (layer, stili e tavole, percorsi relativi)
     qgz = None
     if params.get("qgz", True):
-        step("Progetto QGIS esportabile...")
+        step(tr("Progetto QGIS esportabile..."))
         try:
             from .smg_qgz import export_project
             qgz = export_project(out_dir, base, name, crs, groups=[gname], layouts=[lname], progress=step, allow_online=tparams["allow_online"])
         except Exception as e:
-            step("Progetto QGIS non creato (%s)" % e)
+            step(tr("Progetto QGIS non creato (%s)") % e)
     # parametri essenziali accanto alle tavole: servono al rilievo d'insieme per ritrovare il LAS della parte
     try:
         import json
@@ -1255,7 +1256,7 @@ def generate(params, progress=None):
                            crs_confirmed=True, crs_metadata_notes=crs_notes), fh, ensure_ascii=False, indent=1)
     except Exception:
         pass
-    step("Fatto.")
+    step(tr("Fatto."))
     return dict(pdf=pdf, dxf=[dxf_plan, dxf_prof, dxf_sec], gpkg=gpkg, layout=lname,
                 n_points=n_all, length=L, svx=svx_path, dat=dat_path, terrain=terrain_info, entrance=ent_name, entrance_z=(round(ent_z, 2) if ent_z is not None else None), entrance_latlon_las=las_ll, gps_scarto=(round(scarto, 2) if scarto is not None else None), depth=(round(depth, 2) if depth is not None else None), rise=(round(rise, 2) if rise is not None else None), metrics=metrics, metric_file=metric_path, cave_export_note=cave_export_note, sections=len(sections), pages=layout.pageCollection().pageCount(), scales=(sc_plan, sc_prof, sc_sec), viewer3d=viewer3d, qgz=qgz,
                 survey_type=prep["kind"], access_xy=((round(ent_pt.x(), 3), round(ent_pt.y(), 3)) if prep.get("access") else None),
@@ -1265,4 +1266,4 @@ def generate(params, progress=None):
 
 
 def run_from_gpkg(gpkg_path):
-    raise RuntimeError("Questa versione lavora direttamente dal file LAS: usa la nuova finestra del plugin.")
+    raise RuntimeError(tr("Questa versione lavora direttamente dal file LAS: usa la nuova finestra del plugin."))

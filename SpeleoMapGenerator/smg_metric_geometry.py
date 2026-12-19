@@ -1,15 +1,16 @@
 # -*- coding: utf-8 -*-
 """Plan-axis projection and interpolation, shared by drawing and metric tests."""
+from .smg_i18n import tr
 import numpy as np
 
 
 def _axis(vertices):
     v = np.asarray(vertices, dtype=float)
     if v.ndim != 2 or v.shape[1] != 2 or len(v) < 2 or not np.isfinite(v).all():
-        raise ValueError("Asse planimetrico non valido.")
+        raise ValueError(tr("Asse planimetrico non valido."))
     v = v[np.r_[True, np.any(np.diff(v, axis=0) != 0, axis=1)]]
     if len(v) < 2:
-        raise ValueError("Asse planimetrico di lunghezza nulla.")
+        raise ValueError(tr("Asse planimetrico di lunghezza nulla."))
     return v
 
 
@@ -21,7 +22,7 @@ def project_on_polyline(V, x, y):
     cum = np.concatenate([[0.0], np.cumsum(L)])
     x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
     if x.shape != y.shape or x.ndim != 1 or not np.isfinite(x).all() or not np.isfinite(y).all():
-        raise ValueError("Coordinate XY non valide.")
+        raise ValueError(tr("Coordinate XY non valide."))
     best_d = np.full(len(x), np.inf)
     best_s = np.zeros(len(x))
     best_o = np.zeros(len(x))
@@ -49,7 +50,7 @@ def point_and_dir_at(V, s):
     L = np.hypot(seg[:, 0], seg[:, 1])
     cum = np.concatenate([[0.0], np.cumsum(L)])
     if not np.isfinite(s) or s < -1e-9 or s > cum[-1] + 1e-9:
-        raise ValueError("Progressiva fuori dall'asse.")
+        raise ValueError(tr("Progressiva fuori dall'asse."))
     s = np.clip(s, 0., cum[-1])
     k = int(np.clip(np.searchsorted(cum, s) - 1, 0, len(seg) - 1))
     t = (s - cum[k]) / L[k] if L[k] > 0 else 0.0

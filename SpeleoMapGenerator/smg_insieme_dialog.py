@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """SpeleoMap Generator - finestra RILIEVO D'INSIEME (piu' grotte + scansioni di collegamento)."""
+from .smg_i18n import tr
 import os
 from .smg_util import slug
 import traceback
@@ -7,7 +8,7 @@ import traceback
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit, QPushButton,
                                  QTableWidget, QTableWidgetItem, QCheckBox, QComboBox, QFileDialog, QMessageBox,
-                                 QHeaderView, QApplication, QDoubleSpinBox, QAbstractItemView)
+                                 QHeaderView, QApplication, QDoubleSpinBox, QAbstractItemView, QScrollArea, QWidget)
 from qgis.core import QgsProject, QgsSettings, QgsCoordinateReferenceSystem
 from qgis.gui import QgsProjectionSelectionWidget
 
@@ -30,70 +31,80 @@ class InsiemeDialog(QDialog):
     def __init__(self, iface):
         super().__init__(iface.mainWindow())
         self.iface = iface
-        self.setWindowTitle(TITLE)
+        self.setWindowTitle(tr(TITLE))
         self.resize(980, 720)
-        v = QVBoxLayout(self)
-        intro = QLabel("Unisce grotte gia' elaborate con il plugin (le <b>parti</b>, nella loro posizione definitiva) e le "
+        # Long translated instructions and wide tables need scrolling on laptops.
+        outer = QVBoxLayout(self)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        body = QWidget()
+        body.setMinimumHeight(940)
+        v = QVBoxLayout(body)
+        scroll.setWidget(body)
+        outer.addWidget(scroll, 1)
+        intro = QLabel(tr("Unisce grotte gia' elaborate con il plugin (le <b>parti</b>, nella loro posizione definitiva) e le "
                        "<b>scansioni di collegamento</b> (strade, sentieri, tetti, pezze) in un unico rilievo: "
-                       "LAS d'insieme ordinato, tavole PDF d'insieme e vista 3D percorribile.")
+                       "LAS d'insieme ordinato, tavole PDF d'insieme e vista 3D percorribile."))
         intro.setWordWrap(True)
         v.addWidget(intro)
         f = QFormLayout()
-        self.name = QLineEdit(QgsSettings().value(SK + "ins_name", "Rilievo d'insieme"))
-        f.addRow("Nome del rilievo", self.name)
+        self.name = QLineEdit(QgsSettings().value(SK + "ins_name", tr("Rilievo d'insieme")))
+        f.addRow(tr("Nome del rilievo"), self.name)
         h = QHBoxLayout()
         self.out = QLineEdit(QgsSettings().value(SK + "ins_out", ""))
-        b = QPushButton("Sfoglia...")
+        b = QPushButton(tr("Sfoglia..."))
         b.clicked.connect(self._pick_out)
         h.addWidget(self.out)
         h.addWidget(b)
-        f.addRow("Cartella dei risultati", h)
+        f.addRow(tr("Cartella dei risultati"), h)
         self.crs = QgsProjectionSelectionWidget()
         self.crs.setCrs(QgsCoordinateReferenceSystem())
-        f.addRow("Sistema di riferimento", self.crs)
-        f.addRow("", QLabel("<i>Si imposta dal primo LAS con CRS dichiarato; tutti i file devono essere compatibili.</i>"))
+        f.addRow(tr("Sistema di riferimento"), self.crs)
+        f.addRow("", QLabel(tr("<i>Si imposta dal primo LAS con CRS dichiarato; tutti i file devono essere compatibili.</i>")))
         v.addLayout(f)
 
-        v.addWidget(QLabel("<b>Parti</b> (le grotte) - quelle gia' elaborate nel progetto compaiono da sole; con "
+        parts_hint = QLabel(tr("<b>Parti</b> (le grotte) - quelle gia' elaborate nel progetto compaiono da sole; con "
                            "<i>Aggiungi LAS come parte</i> se ne aggiungono di nuove, elaborate prima dell'unione (per le nuove si "
                            "puo' scegliere la posizione: GPS, aggancio alle parti precedenti o valori manuali). "
                            "Solo le righe spuntate vengono usate; l'ordine della tabella e' l'ordine del giro 3D."))
+        parts_hint.setWordWrap(True)
+        v.addWidget(parts_hint)
         self.tp = QTableWidget(0, 13)
-        self.tp.setHorizontalHeaderLabels(["Usa", "Lettera", "Nome nelle tavole", "File LAS della parte", "Tipo",
-                                           "Gruppo nel progetto", "Posizione", "Rotazione", "E", "N", "Z",
-                                           "Ingresso (stazione)", "Perno (E N)"])
-        self.tp.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+        self.tp.setHorizontalHeaderLabels([tr("Usa"), tr("Lettera"), tr("Nome nelle tavole"), tr("File LAS della parte"), tr("Tipo"),
+                                           tr("Gruppo nel progetto"), tr("Posizione"), tr("Rotazione"), "E", "N", "Z",
+                                           tr("Ingresso (stazione)"), tr("Perno (E N)")])
+        self._size_columns(self.tp, 3)
         self.tp.setSelectionBehavior(QAbstractItemView.SelectRows)
         v.addWidget(self.tp)
         h = QHBoxLayout()
-        for txt, fn in (("Su", lambda: self._move(-1)), ("Giu'", lambda: self._move(1)),
-                        ("Aggiungi LAS come parte...", self._add_part_las), ("Rimuovi", self._del_part),
-                        ("Cambia LAS...", self._pick_part_las), ("Aggiorna elenco", self._fill_parts)):
+        for txt, fn in ((tr("Su"), lambda: self._move(-1)), (tr("Giu'"), lambda: self._move(1)),
+                        (tr("Aggiungi LAS come parte..."), self._add_part_las), (tr("Rimuovi"), self._del_part),
+                        (tr("Cambia LAS..."), self._pick_part_las), (tr("Aggiorna elenco"), self._fill_parts)):
             b = QPushButton(txt)
             b.clicked.connect(fn)
             h.addWidget(b)
         h.addStretch(1)
         v.addLayout(h)
 
-        lab = QLabel("<b>Scansioni di collegamento</b> - rotazione in gradi (antioraria, attorno al centro della "
+        lab = QLabel(tr("<b>Scansioni di collegamento</b> - rotazione in gradi (antioraria, attorno al centro della "
                      "scansione) e spostamento in metri. Posizioni (valgono anche per le parti nuove): "
                      "<i>Aggancia</i> = bastano valori indicativi (entro ~20 gradi e ~20 m), il programma affina sul "
                      "terreno in comune; <i>Monconi</i> = le gallerie proseguono quelle di una parte gia' sistemata "
                      "(estremi su monconi; con valori indicativi si sceglie tra piu' soluzioni); <i>Ruota attorno a un "
                      "punto</i> = rotazione attorno al perno E N (es. un ingresso), poi spostamento. "
                      "<i>Anteprima</i> calcola le posizioni nell'ordine della tabella, le mostra sulla mappa e scrive i "
-                     "valori esatti.")
+                     "valori esatti."))
         lab.setWordWrap(True)
         v.addWidget(lab)
         self.tc = QTableWidget(0, 8)
-        self.tc.setHorizontalHeaderLabels(["File LAS", "Descrizione (legenda)", "Posizione", "Rotazione", "E", "N", "Z",
-                                           "Perno (E N)"])
-        self.tc.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.tc.setHorizontalHeaderLabels([tr("File LAS"), tr("Descrizione (legenda)"), tr("Posizione"), tr("Rotazione"), "E", "N", "Z",
+                                           tr("Perno (E N)")])
+        self._size_columns(self.tc, 0)
         self.tc.setSelectionBehavior(QAbstractItemView.SelectRows)
         v.addWidget(self.tc)
         h = QHBoxLayout()
-        for txt, fn in (("Aggiungi LAS...", self._add_conn), ("Rimuovi", self._del_conn),
-                        ("Sposta tra le parti", self._conn_to_part), ("Anteprima posizioni", self._preview)):
+        for txt, fn in ((tr("Aggiungi LAS..."), self._add_conn), (tr("Rimuovi"), self._del_conn),
+                        (tr("Sposta tra le parti"), self._conn_to_part), (tr("Anteprima posizioni"), self._preview)):
             b = QPushButton(txt)
             b.clicked.connect(fn)
             h.addWidget(b)
@@ -101,50 +112,61 @@ class InsiemeDialog(QDialog):
         v.addLayout(h)
 
         h = QHBoxLayout()
-        h.addWidget(QLabel("Ingressi allo stesso piano - parti:"))
+        h.addWidget(QLabel(tr("Ingressi allo stesso piano - parti:")))
         self.lv_parts = QLineEdit()
-        self.lv_parts.setPlaceholderText("es. B, C, D (vuoto = nessun allineamento)")
+        self.lv_parts.setPlaceholderText(tr("es. B, C, D (vuoto = nessun allineamento)"))
         h.addWidget(self.lv_parts)
-        h.addWidget(QLabel("quota comune (m s.l.m.):"))
+        h.addWidget(QLabel(tr("quota comune (m s.l.m.):")))
         self.lv_z = QLineEdit()
-        self.lv_z.setPlaceholderText("vuota = mediana degli ingressi indicati")
+        self.lv_z.setPlaceholderText(tr("vuota = mediana degli ingressi indicati"))
         h.addWidget(self.lv_z)
         v.addLayout(h)
-        hint = QLabel("<i>Per le parti indicate il programma alza o abbassa ogni rilievo finche' il pavimento del suo ingresso "
+        hint = QLabel(tr("<i>Per le parti indicate il programma alza o abbassa ogni rilievo finche' il pavimento del suo ingresso "
                       "e' alla quota comune (utile quando il GPS del telefono sbaglia la quota), poi lo rielabora. "
                       "L'ingresso si indica nella colonna 'Ingresso': stazione (S0, S40, 'fine') oppure coordinate E N "
-                      "nel sistema del rilievo (es. 609527 4033729): vale la stazione piu' vicina.</i>")
+                      "nel sistema del rilievo (es. 609527 4033729): vale la stazione piu' vicina.</i>"))
         hint.setWordWrap(True)
         v.addWidget(hint)
         h = QHBoxLayout()
-        self.c_pdf = QCheckBox("Tavole PDF d'insieme")
-        self.c_las = QCheckBox("LAS d'insieme")
-        self.c_grid = QCheckBox("Griglia nelle tavole d'insieme")
+        self.c_pdf = QCheckBox(tr("Tavole PDF d'insieme"))
+        self.c_las = QCheckBox(tr("LAS d'insieme"))
+        self.c_grid = QCheckBox(tr("Griglia nelle tavole d'insieme"))
         self.c_grid.setChecked(QgsSettings().value(SK + "grid", "true") == "true")
-        self.c_3d = QCheckBox("Vista 3D percorribile")
+        self.c_3d = QCheckBox(tr("Vista 3D percorribile"))
         for c in (self.c_pdf, self.c_las, self.c_3d):
             c.setChecked(True)
             h.addWidget(c)
         h.addWidget(self.c_grid)
         h.addStretch(1)
         v.addLayout(h)
-        self.c_online = QCheckBox("Consenti servizi cartografici online per questa elaborazione")
+        self.c_online = QCheckBox(tr("Consenti servizi cartografici online per questa elaborazione"))
         self.c_online.setChecked(False)
-        self.c_online.setToolTip("I servizi esterni ricevono l'area geografica richiesta (coordinate/estensione e indirizzo IP). Senza consenso si usano solo DEM locali. Le basemap online possono restare nel QGZ.")
+        self.c_online.setToolTip(tr("I servizi esterni ricevono l'area geografica richiesta (coordinate/estensione e indirizzo IP). Senza consenso si usano solo DEM locali. Le basemap online possono restare nel QGZ."))
         v.addWidget(self.c_online)
         self.msg = QLabel("")
         self.msg.setWordWrap(True)
         v.addWidget(self.msg)
         h = QHBoxLayout()
         h.addStretch(1)
-        self.b_run = QPushButton("Crea il rilievo d'insieme")
+        self.b_run = QPushButton(tr("Crea il rilievo d'insieme"))
         self.b_run.clicked.connect(self._run)
-        b = QPushButton("Chiudi")
+        b = QPushButton(tr("Chiudi"))
         b.clicked.connect(self.reject)
         h.addWidget(self.b_run)
         h.addWidget(b)
-        v.addLayout(h)
+        outer.addLayout(h)
         self._fill_parts()
+
+    @staticmethod
+    def _size_columns(table, stretch_column):
+        # Size headers by the actual localized text; preserve the horizontal scrollbar.
+        header = table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.Interactive)
+        for column in range(table.columnCount()):
+            label = table.horizontalHeaderItem(column).text()
+            table.setColumnWidth(column, max(82, header.fontMetrics().horizontalAdvance(label) + 32))
+        table.setColumnWidth(stretch_column, max(180, table.columnWidth(stretch_column)))
+
 
     # ------------------------------------------------------------------ parti
     def _fill_parts(self):
@@ -159,7 +181,7 @@ class InsiemeDialog(QDialog):
                                                    title=info["title"], las=info["las"], group=g,
                                                    entrance=", ".join(e["station"] for e in info["entrances"])))
         if self.tp.rowCount() == 0:
-            self.msg.setText("Nel progetto non ci sono grotte elaborate: aggiungile con 'Aggiungi LAS come parte'.")
+            self.msg.setText(tr("Nel progetto non ci sono grotte elaborate: aggiungile con 'Aggiungi LAS come parte'."))
 
     # una riga della tabella delle parti <-> dizionario (spostare righe con menu e numeri resta sicuro)
     def _row(self, r):
@@ -195,19 +217,19 @@ class InsiemeDialog(QDialog):
         self.tp.setItem(r, 11, QTableWidgetItem(d.get("entrance", "")))
         self.tp.setItem(r, 12, QTableWidgetItem(d.get("perno", "")))
         if d.get("group"):
-            self.tp.setItem(r, 4, self._ro("gia' elaborata"))
+            self.tp.setItem(r, 4, self._ro(tr("gia' elaborata")))
             self.tp.setItem(r, 5, self._ro(d["group"]))
             return
-        self.tp.setItem(r, 5, self._ro("(nuova: da elaborare)"))
+        self.tp.setItem(r, 5, self._ro(tr("(nuova: da elaborare)")))
         cb = QComboBox()
-        for k, t in (("grotta", "Grotta (tutto il rilievo)"), ("esterno", "Grotta con parti all'aperto"),
-                     ("ipogeo", "Ipogeo / galleria (automatico)")):
-            cb.addItem(t, k)
+        for k, t in (("grotta", tr("Grotta (tutto il rilievo)")), ("esterno", tr("Grotta con parti all'aperto")),
+                     ("ipogeo", tr("Ipogeo / galleria (automatico)"))):
+            cb.addItem(tr(t), k)
         cb.setCurrentIndex(max(0, cb.findData(d.get("kind", "grotta"))))
         self.tp.setCellWidget(r, 4, cb)
         mb = QComboBox()
         for k, t in MODES:
-            mb.addItem(t, k)
+            mb.addItem(tr(t), k)
         mb.setCurrentIndex(max(0, mb.findData(d.get("mode", "gps"))))
         self.tp.setCellWidget(r, 6, mb)
         for c, key, rng in ((7, "rot", 180.0), (8, "de", 500.0), (9, "dn", 500.0), (10, "dz", 100.0)):
@@ -237,7 +259,7 @@ class InsiemeDialog(QDialog):
         try:
             paths = input_paths(parts, connections, PREFIX, self.crs.crs())
         except (RuntimeError, ValueError) as exc:
-            QMessageBox.warning(self, TITLE, str(exc))
+            QMessageBox.warning(self, tr(TITLE), str(exc))
             return False
         return confirm_inputs(self, paths, self.crs.crs())
 
@@ -250,7 +272,7 @@ class InsiemeDialog(QDialog):
         self._check_crs(fn)
 
     def _add_part_las(self):
-        fns, _ = QFileDialog.getOpenFileNames(self, "LAS delle nuove parti (grotte)", os.path.expanduser("~"), "LAS (*.las)")
+        fns, _ = QFileDialog.getOpenFileNames(self, tr("LAS delle nuove parti (grotte)"), os.path.expanduser("~"), "LAS (*.las)")
         for fn in fns:
             self._new_part_row(fn)
 
@@ -272,18 +294,18 @@ class InsiemeDialog(QDialog):
         r = self.tp.currentRow()
         if r < 0:
             return
-        fn, _ = QFileDialog.getOpenFileName(self, "LAS della parte", self.tp.item(r, 3).text() or os.path.expanduser("~"), "LAS (*.las)")
+        fn, _ = QFileDialog.getOpenFileName(self, tr("LAS della parte"), self.tp.item(r, 3).text() or os.path.expanduser("~"), "LAS (*.las)")
         if fn:
             self.tp.setItem(r, 3, QTableWidgetItem(fn))
 
     def _pick_out(self):
-        d = QFileDialog.getExistingDirectory(self, "Cartella dei risultati", self.out.text() or _out_base())
+        d = QFileDialog.getExistingDirectory(self, tr("Cartella dei risultati"), self.out.text() or _out_base())
         if d:
             self.out.setText(d)
 
     # ------------------------------------------------------------------ collegamenti
     def _add_conn(self):
-        fns, _ = QFileDialog.getOpenFileNames(self, "Scansioni di collegamento", os.path.expanduser("~"), "LAS (*.las)")
+        fns, _ = QFileDialog.getOpenFileNames(self, tr("Scansioni di collegamento"), os.path.expanduser("~"), "LAS (*.las)")
         for fn in fns:
             r = self.tc.rowCount()
             self.tc.insertRow(r)
@@ -292,7 +314,7 @@ class InsiemeDialog(QDialog):
             self.tc.setItem(r, 1, QTableWidgetItem(os.path.splitext(os.path.basename(fn))[0]))
             cb = QComboBox()
             for k, t in MODES:
-                cb.addItem(t, k)
+                cb.addItem(tr(t), k)
             self.tc.setCellWidget(r, 2, cb)
             for c, rng in ((3, 180.0), (4, 500.0), (5, 500.0), (6, 100.0)):
                 sp = QDoubleSpinBox()
@@ -340,8 +362,8 @@ class InsiemeDialog(QDialog):
         parts = self._parts()
         movable = [d for d in parts if not d.get("group") and d.get("mode") not in (None, "gps")]
         if not parts or (self.tc.rowCount() == 0 and not movable):
-            QMessageBox.information(self, TITLE, "Spunta almeno una parte; l'anteprima serve per le parti nuove con una "
-                                    "posizione da calcolare o per le scansioni di collegamento.")
+            QMessageBox.information(self, tr(TITLE), tr("Spunta almeno una parte; l'anteprima serve per le parti nuove con una "
+                                    "posizione da calcolare o per le scansioni di collegamento."))
             return
         if not self._confirm_crs(parts, self._conns()):
             return
@@ -368,17 +390,17 @@ class InsiemeDialog(QDialog):
                 d = self._row(r)
                 las = d["las"] or (part_info(d["group"], PREFIX)["las"] if d["group"] else "")
                 if not las or not os.path.exists(las):
-                    raise RuntimeError("Manca il file LAS della parte %s." % d["label"])
-                self._progress("Lettura %s..." % os.path.basename(las))
+                    raise RuntimeError(tr("Manca il file LAS della parte %s.") % d["label"])
+                self._progress(tr("Lettura %s...") % os.path.basename(las))
                 L = las_read(las)
                 if not d["group"] and d.get("mode") not in (None, "gps"):
                     mode = d["mode"]
                     if mode in ("aggancia", "monconi") and not tg:
                         mode = "manuale"
                     targets = np.vstack(tg) if tg else None
-                    self._progress("Posizione della parte %s..." % d["label"])
+                    self._progress(tr("Posizione della parte %s...") % d["label"])
                     x, how, vals = place_connection(L, dict(d, mode=mode), targets, progress=self._progress)
-                    lines.append("Parte %s: %s" % (d["label"], how))
+                    lines.append(tr("Parte %s: %s") % (d["label"], how))
                     self.tp.cellWidget(r, 6).setCurrentIndex(self.tp.cellWidget(r, 6).findData("manuale"))
                     for col, val in zip((7, 8, 9, 10), vals):
                         self.tp.cellWidget(r, col).setValue(val)
@@ -387,7 +409,7 @@ class InsiemeDialog(QDialog):
                     x = L["xyz"]
                 tg.append(x[:: max(1, len(x) // 800000)])
             for r, c in enumerate(self._conns()):
-                self._progress("Posizione di %s..." % os.path.basename(c["las"]))
+                self._progress(tr("Posizione di %s...") % os.path.basename(c["las"]))
                 L = las_read(c["las"])
                 x, how, vals = place_connection(L, c, np.vstack(tg) if tg else None, progress=self._progress)
                 tg.append(x[:: max(1, len(x) // 400000)])
@@ -397,11 +419,11 @@ class InsiemeDialog(QDialog):
                     for col, val in zip((3, 4, 5, 6), vals):
                         self.tc.cellWidget(r, col).setValue(val)
                 show(x, c["label"])
-            self.msg.setText("Anteprima pronta (gruppo 'Anteprima rilievo d'insieme' sulla mappa). I valori in tabella "
-                             "sono ora quelli esatti (posizione 'Manuale').\n" + "\n".join(lines) +
-                             "\nSe la posizione va bene premi 'Crea'; altrimenti correggi i valori e ripeti.")
+            self.msg.setText(tr("Anteprima pronta (gruppo 'Anteprima rilievo d'insieme' sulla mappa). I valori in tabella "
+                             "sono ora quelli esatti (posizione 'Manuale').\n") + "\n".join(lines) +
+                             tr("\nSe la posizione va bene premi 'Crea'; altrimenti correggi i valori e ripeti."))
         except Exception as e:
-            self.msg.setText("Anteprima non riuscita: %s" % e)
+            self.msg.setText(tr("Anteprima non riuscita: %s") % e)
         finally:
             QApplication.restoreOverrideCursor()
 
@@ -410,20 +432,20 @@ class InsiemeDialog(QDialog):
         from .smg_insieme import build_all
         parts = self._parts()
         if len(parts) < 1:
-            QMessageBox.information(self, TITLE, "Spunta almeno una parte.")
+            QMessageBox.information(self, tr(TITLE), tr("Spunta almeno una parte."))
             return
-        name = self.name.text().strip() or "Rilievo d'insieme"
+        name = self.name.text().strip() or tr("Rilievo d'insieme")
         out = self.out.text().strip() or os.path.join(_out_base(), slug(name))
         st = QgsSettings()
         st.setValue(SK + "ins_name", name)
         st.setValue(SK + "ins_out", self.out.text().strip())
-        meta = dict(group=st.value(SK + "group", "Gruppo speleologico"), logo=st.value(SK + "logo", ""),
-                    oggetto="Pianta d'insieme - Profili - Sezioni")
+        meta = dict(group=st.value(SK + "group", tr("Gruppo speleologico")), logo=st.value(SK + "logo", ""),
+                    oggetto=tr("Pianta d'insieme - Profili - Sezioni"))
         info = []
         if st.value(SK + "authors", ""):
-            info.append("Rilevatori: %s - Elaborazione grafica: %s" % (st.value(SK + "authors", ""), st.value(SK + "drafter", "")))
+            info.append(tr("Rilevatori: %s - Elaborazione grafica: %s") % (st.value(SK + "authors", ""), st.value(SK + "drafter", "")))
         part_defaults = dict(authors=st.value(SK + "authors", ""), group=meta["group"], logo=meta["logo"],
-                             drafter=st.value(SK + "drafter", ""), instruments=st.value(SK + "instruments", "Scansione LiDAR"),
+                             drafter=st.value(SK + "drafter", ""), instruments=st.value(SK + "instruments", tr("Scansione LiDAR")),
                              grade=st.value(SK + "grade", ""), basemap=st.value(SK + "terrain_base", "esri"))
         cfg = dict(name=name, out_dir=out, allow_online=self.c_online.isChecked(), crs=self.crs.crs(), prefix=PREFIX, parts=parts, connections=self._conns(),
                    part_defaults=part_defaults, level_parts=self.lv_parts.text().strip(),
@@ -439,19 +461,19 @@ class InsiemeDialog(QDialog):
         try:
             res = build_all(cfg, progress=self._progress)
             _KEEP.extend(res.get("keep", []))
-            lines = ["Rilievo d'insieme creato in %s" % out]
-            for k, t in (("pdf", "Tavole PDF"), ("las", "LAS d'insieme"), ("viewer3d", "Vista 3D")):
+            lines = [tr("Rilievo d'insieme creato in %s") % out]
+            for k, t in (("pdf", tr("Tavole PDF")), ("las", tr("LAS d'insieme")), ("viewer3d", tr("Vista 3D"))):
                 if res.get(k):
                     lines.append("%s: %s" % (t, os.path.basename(res[k])))
             for c in res.get("connections", []):
                 lines.append("%s: %s" % (os.path.basename(c["las"]), c["how"]))
             if res.get("tour_length"):
-                lines.append("Giro 3D: %.0f m" % res["tour_length"])
+                lines.append(tr("Giro 3D: %.0f m") % res["tour_length"])
             self.msg.setText("\n".join(lines))
-            QMessageBox.information(self, TITLE, "\n".join(lines))
+            QMessageBox.information(self, tr(TITLE), "\n".join(lines))
         except Exception as e:
-            self.msg.setText("Errore: %s" % e)
-            QMessageBox.warning(self, TITLE, "%s\n\n%s" % (e, traceback.format_exc()[-1500:]))
+            self.msg.setText(tr("Errore: %s") % e)
+            QMessageBox.warning(self, tr(TITLE), "%s\n\n%s" % (e, traceback.format_exc()[-1500:]))
         finally:
             QApplication.restoreOverrideCursor()
             self.b_run.setEnabled(True)

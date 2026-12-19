@@ -8,6 +8,7 @@ Due modi di mettere una scansione al suo posto (l'aggancio sul terreno in comune
 Tutti restituiscono i valori nella stessa forma della posizione manuale: rotazione attorno al centro della
 scansione + spostamento E, N, Z, cosi' si possono rileggere e correggere nella tabella.
 Solo numpy e scipy (niente librerie esterne)."""
+from .smg_i18n import tr
 
 import numpy as np
 
@@ -151,7 +152,7 @@ def match_stubs(src, tgt, max_gap=3.0, progress=None, prior=None):
     src_s = src[:: max(1, len(src) // 400000)]
     tgt_s = tgt[:: max(1, len(tgt) // 800000)]
     if progress:
-        progress("Monconi: estremi delle gallerie...")
+        progress(tr("Monconi: estremi delle gallerie..."))
     ea, (ma, ax0, ay0, c) = gallery_ends(tgt_s)
     eb, (mb, bx0, by0, _) = gallery_ends(src_s)
     if len(ea) < 2 or len(eb) < 2:
@@ -261,7 +262,7 @@ def match_stubs(src, tgt, max_gap=3.0, progress=None, prior=None):
     res.sort(key=lambda q: (-q[0][0], q[0][1][0] + 2.0 * q[1] + 0.3 * q[2]))
     if progress:
         for q in res[:3]:
-            progress("Monconi: %d raccordi, scarto %.2f m, sovrapposizione %.3f, quote +-%.2f m" %
+            progress(tr("Monconi: %d raccordi, scarto %.2f m, sovrapposizione %.3f, quote +-%.2f m") %
                      (q[0][0], q[0][1][0], q[1], q[2]))
     n, (err, ang, t), pr = res[0][0]
     # altre soluzioni diverse (per scegliere con i valori indicativi se quella proposta non e' giusta)
@@ -278,7 +279,7 @@ def match_stubs(src, tgt, max_gap=3.0, progress=None, prior=None):
     R3[:2, :2] = _r2(ang)
     t3 = np.array([t[0], t[1], dz])
     vals = as_manual(src, R3, t3)
-    how = ("monconi: %d raccordi (scarto medio %.2f m), rotazione %.1f gradi, spostamento E %.2f N %.2f Z %.2f m"
+    how = (tr("monconi: %d raccordi (scarto medio %.2f m), rotazione %.1f gradi, spostamento E %.2f N %.2f Z %.2f m")
            % (len(pr), err, vals[0], vals[1], vals[2], vals[3]))
     if alt:
         how += "; altre posizioni possibili (rot/E/N): " + "; ".join("%.0f / %.0f / %.0f" % a[:3] for a in alt)

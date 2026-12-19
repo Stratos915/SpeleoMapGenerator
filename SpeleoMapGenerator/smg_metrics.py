@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """QGIS-independent metric helpers. Distances are grid metres, not ground-corrected."""
+from .smg_i18n import tr
 import math
 
 
@@ -16,10 +17,10 @@ def chainages(length, step):
     """Regular chainages including the exact start and end, without duplicates."""
     length, step = float(length), float(step)
     if not math.isfinite(length) or length <= 0 or not math.isfinite(step) or step <= 0:
-        raise ValueError("Asse e passo devono essere positivi e finiti.")
+        raise ValueError(tr("Asse e passo devono essere positivi e finiti."))
     count = length / step
     if not math.isfinite(count) or count > 1000000:
-        raise ValueError("Troppi campioni lungo l'asse: aumenta il passo.")
+        raise ValueError(tr("Troppi campioni lungo l'asse: aumenta il passo."))
     out = [i * step for i in range(math.floor(count) + 1)]
     if len(out) > 1 and math.isclose(out[-1], length, abs_tol=1e-9, rel_tol=0.0):
         out[-1] = length
@@ -37,15 +38,15 @@ def profile_metrics(samples, length, entrance_z):
     """
     length = float(length)
     if length <= 0 or not math.isfinite(length):
-        raise ValueError("Lunghezza asse non valida.")
+        raise ValueError(tr("Lunghezza asse non valida."))
     if len(samples) < 2:
-        raise ValueError("Servono inizio e fine dell'asse.")
+        raise ValueError(tr("Servono inizio e fine dell'asse."))
     ss = [float(r["chainage"]) for r in samples]
     if (any(not math.isfinite(s) for s in ss) or
             not math.isclose(ss[0], 0., abs_tol=1e-9, rel_tol=0.) or
             not math.isclose(ss[-1], length, abs_tol=1e-9, rel_tol=0.) or
             any(b <= a for a, b in zip(ss, ss[1:]))):
-        raise ValueError("Progressive del profilo incomplete o non ordinate.")
+        raise ValueError(tr("Progressive del profilo incomplete o non ordinate."))
     zs = [numeric(r.get("z_floor")) for r in samples]
     known = [z for z in zs if z is not None]
     covered, length3d = 0.0, 0.0

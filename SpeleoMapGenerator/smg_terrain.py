@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """SpeleoMap Generator - CONTESTO TERRENO: basemap, DEM (Copernicus GLO-30), ombreggiatura, curve di livello."""
+from .smg_i18n import tr
 import math
 import os
 import tempfile
@@ -43,7 +44,7 @@ def copernicus_dem(extent, crs, out_tif, res=5.0, *, allow_online=False):
     ll = tr.transformBoundingBox(extent)
     lat0, lat1, lon0, lon1 = map(math.floor, (ll.yMinimum(),ll.yMaximum(),ll.xMinimum(),ll.xMaximum()))
     if (lat1-lat0+1)*(lon1-lon0+1) > 16:
-        raise ValueError("Troppe tessere DEM: ridurre l'area.")
+        raise ValueError(tr("Troppe tessere DEM: ridurre l'area."))
     tiles = [_cop_tile(la, lo) for la in range(lat0, lat1+1) for lo in range(lon0, lon1+1)]
     options = {"GDAL_DISABLE_READDIR_ON_OPEN":"EMPTY_DIR", "GDAL_HTTP_UNSAFESSL":"NO",
                "GDAL_HTTP_TIMEOUT":"60", "GDAL_HTTP_CONNECTTIMEOUT":"15"}
@@ -57,7 +58,7 @@ def copernicus_dem(extent, crs, out_tif, res=5.0, *, allow_online=False):
         for key,value in old.items():
             gdal.SetConfigOption(key,value)
     if ds is None:
-        raise RuntimeError("Download del DEM Copernicus non riuscito (controlla la connessione).")
+        raise RuntimeError(tr("Download del DEM Copernicus non riuscito (controlla la connessione)."))
     band = ds.GetRasterBand(1)
     mn, mx = band.ComputeRasterMinMax(False)
     ds = None
@@ -147,11 +148,11 @@ def _get_https(url, allow_online, max_bytes):
     req.setAttribute(QNetworkRequest.RedirectPolicyAttribute, QNetworkRequest.NoLessSafeRedirectPolicy)
     r = QgsBlockingNetworkRequest()
     if r.get(req) != 0:
-        raise RuntimeError("Servizio cartografico HTTPS non raggiungibile.")
+        raise RuntimeError(tr("Servizio cartografico HTTPS non raggiungibile."))
     data = r.reply().content()
     # QGIS buffers the reply internally; this is a post-receipt parsing limit.
     if len(data) > max_bytes:
-        raise ValueError("Risposta cartografica oltre il limite previsto.")
+        raise ValueError(tr("Risposta cartografica oltre il limite previsto."))
     return bytes(data)
 
 
@@ -159,7 +160,7 @@ def _download(url, fn, *, allow_online=False):
     from .smg_terrain_security import TIFF_MAGIC
     data = _get_https(url, allow_online, 128 * 1024**2)
     if data[:4] not in TIFF_MAGIC:
-        raise RuntimeError("Il server non ha restituito un TIFF valido.")
+        raise RuntimeError(tr("Il server non ha restituito un TIFF valido."))
     with open(fn, "wb") as fh:
         fh.write(data)
     return fn
@@ -167,11 +168,11 @@ def _download(url, fn, *, allow_online=False):
 
 def _open_tiff(path):
     if not is_tiff(path):
-        raise ValueError("Il DEM deve essere un GeoTIFF locale regolare, non VRT o link.")
+        raise ValueError(tr("Il DEM deve essere un GeoTIFF locale regolare, non VRT o link."))
     ds = gdal.OpenEx(str(path), gdal.OF_RASTER | gdal.OF_READONLY,
                      allowed_drivers=["GTiff"], open_options=["GEOREF_SOURCES=INTERNAL"])
     if ds is None or ds.RasterCount != 1 or not ds.GetProjection() or ds.GetGeoTransform(can_return_null=True) is None:
-        raise ValueError("Serve un GeoTIFF DEM a banda singola con georeferenziazione interna.")
+        raise ValueError(tr("Serve un GeoTIFF DEM a banda singola con georeferenziazione interna."))
     return ds
 
 
@@ -192,11 +193,11 @@ def tinitaly_dem(extent, crs, out_tif, res=5.0, *, allow_online=False):
     src = _open_tiff(tmp)
     mn, mx = src.GetRasterBand(1).ComputeRasterMinMax(False)
     if mx <= 0:
-        raise RuntimeError("TINITALY non copre quest'area (fuori dall'Italia)")
+        raise RuntimeError(tr("TINITALY non copre quest'area (fuori dall'Italia)"))
     ds = gdal.Warp(out_tif, src, dstSRS=crs.authid(), outputBounds=(extent.xMinimum(), extent.yMinimum(), extent.xMaximum(), extent.yMaximum()),
                    xRes=res, yRes=res, resampleAlg="cubicspline", format="GTiff", creationOptions=["COMPRESS=DEFLATE"])
     if ds is None:
-        raise RuntimeError("Ritaglio del DEM TINITALY non riuscito.")
+        raise RuntimeError(tr("Ritaglio del DEM TINITALY non riuscito."))
     b = ds.GetRasterBand(1)
     mn, mx = b.ComputeRasterMinMax(False)
     ds = None
@@ -218,7 +219,7 @@ def file_dem(path, extent, crs, out_tif, res=None):
     ds = gdal.Warp(out_tif, src, dstSRS=crs.authid(), outputBounds=(extent.xMinimum(), extent.yMinimum(), extent.xMaximum(), extent.yMaximum()),
                    xRes=res, yRes=res, resampleAlg="bilinear", format="GTiff", creationOptions=["COMPRESS=DEFLATE"])
     if ds is None:
-        raise RuntimeError("ritaglio del DEM non riuscito")
+        raise RuntimeError(tr("ritaglio del DEM non riuscito"))
     b = ds.GetRasterBand(1)
     mn, mx = b.ComputeRasterMinMax(False)
     ds = None
@@ -338,13 +339,13 @@ def lidar_dem(src, extent, crs, out_tif, res=1.0, fill=None):
                        resampleAlg="bilinear", dstNodata=-9999, format="GTiff",
                        creationOptions=["COMPRESS=DEFLATE"])
         if ds is None:
-            raise RuntimeError("Ritaglio del LiDAR non riuscito.")
+            raise RuntimeError(tr("Ritaglio del LiDAR non riuscito."))
         arr = ds.GetRasterBand(1).ReadAsArray()
         ds = None
         sources.clear()
         cover = float((np.isfinite(arr) & (arr > -9000)).mean()) if arr.size else 0.0
         if cover < 0.02:
-            raise RuntimeError("Le tavole LiDAR non coprono l'area del rilievo.")
+            raise RuntimeError(tr("Le tavole LiDAR non coprono l'area del rilievo."))
         if fill and cover < 0.999:
             fill_ds, lidar_ds = _open_tiff(fill), _open_tiff(tmp)
             ds = gdal.Warp(out_tif, [fill_ds, lidar_ds], dstSRS=crs.authid(), outputBounds=b,
@@ -354,7 +355,7 @@ def lidar_dem(src, extent, crs, out_tif, res=1.0, fill=None):
         else:
             ds = gdal.Translate(out_tif, tmp, format="GTiff", creationOptions=["COMPRESS=DEFLATE"])
         if ds is None:
-            raise RuntimeError("Esportazione DTM LiDAR non riuscita.")
+            raise RuntimeError(tr("Esportazione DTM LiDAR non riuscita."))
         band = ds.GetRasterBand(1)
         band.SetNoDataValue(-9999)
         mn, mx = band.ComputeRasterMinMax(False)
@@ -403,13 +404,13 @@ def catasto_it_raster(extent, crs, out_tif, max_px=4500, *, allow_online=False):
             u = url0 + "&BBOX=%.3f,%.3f,%.3f,%.3f&WIDTH=%d&HEIGHT=%d" % (x0, y1 - th * res, x0 + tw * res, y1, tw, th)
             data = _get_https(u, allow_online, 32 * 1024**2)
             if data[:8] != b"\x89PNG\r\n\x1a\n":
-                raise RuntimeError("Il server del catasto non ha restituito PNG.")
+                raise RuntimeError(tr("Il server del catasto non ha restituito PNG."))
             vm = "/vsimem/smg_cat_%d_%d.png" % (r0, c0)
             gdal.FileFromMemBuffer(vm, data)
             try:
                 ds = gdal.OpenEx(vm, gdal.OF_RASTER, allowed_drivers=["PNG"])
                 if ds is None or ds.RasterXSize != tw or ds.RasterYSize != th or ds.RasterCount not in (1, 3, 4):
-                    raise ValueError("Dimensioni o bande PNG inattese dal catasto.")
+                    raise ValueError(tr("Dimensioni o bande PNG inattese dal catasto."))
                 a = ds.ReadAsArray()
             finally:
                 ds = None

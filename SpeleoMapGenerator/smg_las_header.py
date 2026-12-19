@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Shared, QGIS-independent validation of uncompressed LAS point records."""
+from .smg_i18n import tr
 
 import math
 import os
@@ -31,43 +32,43 @@ def read_las_header(path):
         size = os.fstat(fh.fileno()).st_size
 
     if data[:4] != b"LASF":
-        raise RuntimeError("Il file selezionato non e' un LAS valido.")
+        raise RuntimeError(tr("Il file selezionato non e' un LAS valido."))
     if len(data) < 227:
-        raise RuntimeError("Intestazione LAS incompleta o troncata.")
+        raise RuntimeError(tr("Intestazione LAS incompleta o troncata."))
     major, minor = data[24], data[25]
     if major != 1 or minor >= len(_MIN_HEADER):
-        raise RuntimeError("Versione LAS %d.%d non supportata (1.0-1.4)." % (major, minor))
+        raise RuntimeError(tr("Versione LAS %d.%d non supportata (1.0-1.4).") % (major, minor))
     if len(data) < _MIN_HEADER[minor]:
-        raise RuntimeError("Intestazione LAS incompleta per la versione dichiarata.")
+        raise RuntimeError(tr("Intestazione LAS incompleta per la versione dichiarata."))
 
     header_size, point_offset = struct.unpack_from("<HI", data, 94)
     if not (_MIN_HEADER[minor] <= header_size <= point_offset <= size):
-        raise RuntimeError("Dimensione intestazione o offset dei punti LAS non valido.")
+        raise RuntimeError(tr("Dimensione intestazione o offset dei punti LAS non valido."))
     encoded_format = data[104]
     if encoded_format & 0xC0 or os.fspath(path).lower().endswith(".laz"):
-        raise RuntimeError("Il file e' un LAZ compresso: esportalo come LAS non compresso.")
+        raise RuntimeError(tr("Il file e' un LAZ compresso: esportalo come LAS non compresso."))
     point_format = encoded_format
     if point_format >= len(_MIN_RECORD):
-        raise RuntimeError("Formato dei punti LAS %d non supportato." % point_format)
+        raise RuntimeError(tr("Formato dei punti LAS %d non supportato.") % point_format)
     record_length = struct.unpack_from("<H", data, 105)[0]
     if record_length < _MIN_RECORD[point_format]:
-        raise RuntimeError("Lunghezza record LAS insufficiente per il formato dichiarato.")
+        raise RuntimeError(tr("Lunghezza record LAS insufficiente per il formato dichiarato."))
 
     point_count = struct.unpack_from("<I", data, 107)[0]
     if minor == 4:
         point_count = struct.unpack_from("<Q", data, 247)[0] or point_count
     if point_count == 0:
-        raise RuntimeError("Il file LAS non contiene punti.")
+        raise RuntimeError(tr("Il file LAS non contiene punti."))
     if point_count * record_length > size - point_offset:
-        raise RuntimeError("Dati LAS troncati: il conteggio dichiarato supera i record disponibili.")
+        raise RuntimeError(tr("Dati LAS troncati: il conteggio dichiarato supera i record disponibili."))
 
     scale = struct.unpack_from("<3d", data, 131)
     origin = struct.unpack_from("<3d", data, 155)
     if any(not math.isfinite(s) or s <= 0 for s in scale):
-        raise RuntimeError("Fattori di scala LAS non validi: servono valori positivi e finiti.")
+        raise RuntimeError(tr("Fattori di scala LAS non validi: servono valori positivi e finiti."))
     if any(not math.isfinite(o) or not math.isfinite(abs(o) + 2147483648 * s)
            for s, o in zip(scale, origin)):
-        raise RuntimeError("Offset o intervallo delle coordinate LAS non valido.")
+        raise RuntimeError(tr("Offset o intervallo delle coordinate LAS non valido."))
     return LasHeader(minor, point_format, record_length, point_offset, point_count, scale, origin)
 
 

@@ -9,6 +9,7 @@ Tipi di rilievo:
   ipogeo  -> si tengono solo le gallerie: pavimento almeno 'below' m sotto la soglia d'accesso,
              oppure l'area del poligono disegnato. Il resto serve solo come riferimento.
 """
+from .smg_i18n import tr
 import math
 import re
 
@@ -22,7 +23,7 @@ def parse_known_point(text, crs):
         return None
     nums = [float(v.replace(",", ".")) for v in re.findall(r"-?\d+(?:[.,]\d+)?", str(text).replace(", ", " ; "))]
     if len(nums) < 2:
-        raise ValueError("servono due numeri")
+        raise ValueError(tr("servono due numeri"))
     a, b = nums[0], nums[1]
     if abs(a) > 1000 or abs(b) > 1000:
         return float(a), float(b)
@@ -251,7 +252,7 @@ class SkySplit:
         covc = (ndimage.binary_closing(cov, iterations=3) & self.occ) | cov
         lab, n = ndimage.label(covc)
         if n == 0:
-            raise RuntimeError("Nella nuvola non trovo parti coperte da una volta: usa il tipo 'Grotta'.")
+            raise RuntimeError(tr("Nella nuvola non trovo parti coperte da una volta: usa il tipo 'Grotta'."))
         sz = ndimage.sum(np.ones_like(lab), lab, range(1, n + 1))
         cave = lab == (int(np.argmax(sz)) + 1)
         cave = (ndimage.binary_fill_holes(cave) & self.occ) | cave
@@ -336,7 +337,7 @@ def prepare_survey(x, y, z, params, crs, step=lambda m: None):
     ent_raw = []          # [(x, y, z_pavimento, corda o None)] nel sistema del LAS
 
     if kind == "esterno":
-        step("Grotta e parti esterne: ricerca della volta e degli ingressi...")
+        step(tr("Grotta e parti esterne: ricerca della volta e degli ingressi..."))
         sp = SkySplit(x, y, z)
         found = sp.entrances()
         if drawn:
@@ -371,16 +372,16 @@ def prepare_survey(x, y, z, params, crs, step=lambda m: None):
         if ent_raw and ent_raw[0][2] is not None:
             out["threshold_raw"] = ent_raw[0][2]
         acc_raw = (ent_raw[0][0], ent_raw[0][1]) if ent_raw else acc_raw
-        step("Grotta: %d punti su %d, %d ingressi" % (len(x), len(keep), len(ent_raw)))
+        step(tr("Grotta: %d punti su %d, %d ingressi") % (len(x), len(keep), len(ent_raw)))
 
     elif kind == "ipogeo":
-        step("Ipogeo: pavimento, soglia d'accesso e gallerie...")
+        step(tr("Ipogeo: pavimento, soglia d'accesso e gallerie..."))
         fg = FloorGrid(x, y, z, 0.2)
         thr = threshold_near(fg, *acc_raw) if acc_raw else None
         if thr is None:
             thr = plateau_level(fg)
         if thr is None:
-            raise RuntimeError("Non trovo il ripiano della soglia d'accesso: disegna il punto d'accesso sulla nuvola.")
+            raise RuntimeError(tr("Non trovo il ripiano della soglia d'accesso: disegna il punto d'accesso sulla nuvola."))
         poly_mask = None
         gl = params.get("gallery_layer")
         if gl is not None and gl.isValid() and gl.featureCount() > 0:
@@ -393,7 +394,7 @@ def prepare_survey(x, y, z, params, crs, step=lambda m: None):
         below = float(params.get("gallery_below") or 2.5)
         gal = gallery_mask(fg, thr, below, polygon_mask=poly_mask)
         if not gal.any():
-            raise RuntimeError("Nessuna galleria trovata sotto la soglia (%.2f m): riduci il dislivello minimo o disegna il limite." % thr)
+            raise RuntimeError(tr("Nessuna galleria trovata sotto la soglia (%.2f m): riduci il dislivello minimo o disegna il limite.") % thr)
         if poly_mask is None:
             out["notes"].append("Gallerie: pavimento almeno %.1f m sotto la soglia d'accesso" % below)
         if acc_raw is None:
@@ -418,7 +419,7 @@ def prepare_survey(x, y, z, params, crs, step=lambda m: None):
         out["context"] = (x[ctx][::dec], y[ctx][::dec], z[ctx][::dec])
         x, y, z = x[keep], y[keep], z[keep]
         ent_raw = [(acc_raw[0], acc_raw[1], thr, None)] + [(p[0], p[1], thr, None) for p in drawn[1:]]
-        step("Gallerie: %d punti su %d (soglia nel rilievo %.2f m)" % (len(x), len(keep), thr))
+        step(tr("Gallerie: %d punti su %d (soglia nel rilievo %.2f m)") % (len(x), len(keep), thr))
 
     elif drawn:
         ent_raw = [(p[0], p[1], None, None) for p in drawn]

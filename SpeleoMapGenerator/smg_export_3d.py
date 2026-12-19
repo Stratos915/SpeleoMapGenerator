@@ -6,6 +6,7 @@
   three.js e OrbitControls sono inclusi nella cartella vendor/ del plugin.
 - layers_3d(): layer dell'asse e delle stazioni con la quota (Z), per la vista 3D di QGIS.
 """
+from .smg_i18n import tr, language
 import os
 import json
 import base64
@@ -27,8 +28,8 @@ def _three_sources():
     for fn in _VENDOR:
         p = os.path.join(_vendor_dir(), fn)
         if not os.path.isfile(p) or os.path.getsize(p) < 1000:
-            raise RuntimeError("Libreria 3D mancante o incompleta: %s. "
-                               "Reinstalla il plugin da un pacchetto completo." % fn)
+            raise RuntimeError(tr("Libreria 3D mancante o incompleta: %s. "
+                               "Reinstalla il plugin da un pacchetto completo.") % fn)
         with open(p, "r", encoding="utf-8") as fh:
             codes.append(fh.read())
     return codes, True
@@ -38,7 +39,7 @@ def read_las_sample(path, max_points=400000, seed=0):
     """Sottoinsieme casuale (riproducibile) dei punti del LAS con X, Y, Z e colore RGB se presente."""
     from .smg_las_header import read_las_header, point_records, record_xyz
     if not isinstance(max_points, (int, np.integer)) or max_points < 1:
-        raise ValueError("Il limite dei punti per il visualizzatore deve essere un intero positivo.")
+        raise ValueError(tr("Il limite dei punti per il visualizzatore deve essere un intero positivo."))
     header = read_las_header(path)
     fmt, rec_len, n = header.point_format, header.record_length, header.point_count
     mm = point_records(path, header)
@@ -469,7 +470,7 @@ def _render_viewer_html(cave_name, codes, meta, pos_b64, col_b64):
     values = {"__TITLE__": _esc(cave_name), "__LIBS__": libs,
               "__META__": meta_json, "__POS__": pos_b64, "__COL__": col_b64}
     return re.sub(r"__TITLE__|__LIBS__|__META__|__POS__|__COL__",
-                  lambda m: values[m.group(0)], _HTML)
+                  lambda m: values[m.group(0)], _viewer_template())
 
 
 def _esc(t):
@@ -685,3 +686,15 @@ requestAnimationFrame(tick);
 </body>
 </html>
 """
+
+
+# Localize only the static HTML/JavaScript controls, before user data injection.
+_VIEWER_ENGLISH = (('<html lang="it">', '<html lang="en">'), ('__TITLE__ - vista 3D', '__TITLE__ - 3D view'), ("&#9654; Percorri l'asse", '&#9654; Walk the axis'), ('>Vista libera</button>', '>Free view</button>'), ('>Progressiva</label>', '>Chainage</label>'), ('>Velocit&agrave;</label>', '>Speed</label>'), ('>Punti</label>', '>Point size</label>'), ('>Colori</label>', '>Colours</label>'), ('>Quota</button>', '>Elevation</button>'), ('>Asse</button>', '>Axis</button>'), ('>Stazioni</button>', '>Stations</button>'), ('Vista libera: trascina per ruotare, rotella per lo zoom, tasto destro per spostare.<br>Percorso: spazio = avvia/ferma, frecce = avanti/indietro, trascina per guardarti intorno.', 'Free view: drag to orbit, wheel to zoom, right button to pan.<br>Walk: Space = play/pause, arrows = forward/back, drag to look around.'), ('Impossibile caricare la libreria 3D inclusa: rigenera il visualizzatore da un pacchetto completo.', 'Cannot load the bundled 3D library: regenerate the viewer from a complete package.'), ("'Ingresso '", "'Entrance '"), ('&#10074;&#10074; Pausa', '&#10074;&#10074; Pause'), ("&#9654; Percorri l\\'asse", '&#9654; Walk the axis'), ("'Quota'", "'Elevation'"), ("'Colori reali'", "'True colour'"), ("'Solo quota'", "'Elevation only'"), ("'it-IT'", "'en-GB'"), ("+' di '+", "+' of '+"), ("' punti - asse '", "' points - axis '"), ("'Progressiva '", "'Chainage '"), ("' m  -  quota asse '", "' m  -  axis elevation '"), ("'  -  vicino a '", "'  -  near '"), ("'  -  tratto di collegamento'", "'  -  connection passage'"), ('Vista libera  -  premi "Percorri l\\\'asse" per entrare dalla stazione iniziale', 'Free view - click "Walk the axis" to enter at the first station'))
+
+def _viewer_template():
+    if language() != "en":
+        return _HTML
+    template = _HTML
+    for source, target in _VIEWER_ENGLISH:
+        template = template.replace(source, target)
+    return template

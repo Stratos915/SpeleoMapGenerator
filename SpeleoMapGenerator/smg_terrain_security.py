@@ -1,4 +1,5 @@
 """Conservative terrain input and network boundaries, independent of QGIS."""
+from .smg_i18n import tr
 from pathlib import Path
 import math
 import os
@@ -21,14 +22,14 @@ TIFF_MAGIC = {b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+"}
 
 def require_online(allow_online):
     if allow_online is not True:
-        raise PermissionError("Servizi online non autorizzati per questo rilievo.")
+        raise PermissionError(tr("Servizi online non autorizzati per questo rilievo."))
 
 
 def https_url(url, allow_online):
     require_online(allow_online)
     u = urlsplit(url)
     if u.scheme != "https" or not u.hostname or u.username or u.password:
-        raise ValueError("Sono consentiti soltanto indirizzi HTTPS senza credenziali.")
+        raise ValueError(tr("Sono consentiti soltanto indirizzi HTTPS senza credenziali."))
     return url
 
 
@@ -46,10 +47,10 @@ def terrain_policy(options):
 
 def check_pixels(width, height, resolution):
     if not all(math.isfinite(x) and x > 0 for x in (width, height, resolution)):
-        raise ValueError("Dimensioni o risoluzione DEM non valide.")
+        raise ValueError(tr("Dimensioni o risoluzione DEM non valide."))
     cols, rows = math.ceil(width / resolution), math.ceil(height / resolution)
     if cols * rows > MAX_DEM_PIXELS:
-        raise ValueError("DEM troppo esteso: ridurre il margine o la risoluzione.")
+        raise ValueError(tr("DEM troppo esteso: ridurre il margine o la risoluzione."))
     return cols, rows
 
 
@@ -57,19 +58,19 @@ def protect_input(path, output):
     """Never use a selected original as an output (including hardlinks)."""
     src, dst = Path(path), Path(output)
     if src.resolve() == dst.resolve() or (dst.exists() and src.exists() and os.path.samefile(src, dst)):
-        raise ValueError("Il DEM originale non puo' essere sovrascritto.")
+        raise ValueError(tr("Il DEM originale non puo' essere sovrascritto."))
 
 
 def _member_name(info):
     name = info.orig_filename
     if not name or "\\" in name or ":" in name or name.startswith("/") or any(ord(c) < 32 or ord(c) == 127 for c in name):
-        raise ValueError("Nome non sicuro nello ZIP LiDAR.")
+        raise ValueError(tr("Nome non sicuro nello ZIP LiDAR."))
     pieces = name.rstrip("/").split("/")
     if any(p in ("", ".", "..") or p.endswith((" ", ".")) for p in pieces):
-        raise ValueError("Percorso non sicuro nello ZIP LiDAR.")
+        raise ValueError(tr("Percorso non sicuro nello ZIP LiDAR."))
     mode = stat.S_IFMT(info.external_attr >> 16) if info.create_system == 3 else 0
     if mode not in (0, stat.S_IFREG, stat.S_IFDIR) or (mode == stat.S_IFDIR and not info.is_dir()):
-        raise ValueError("Link simbolici o file speciali non ammessi nello ZIP LiDAR.")
+        raise ValueError(tr("Link simbolici o file speciali non ammessi nello ZIP LiDAR."))
     return pieces
 
 
@@ -92,27 +93,27 @@ def _extract_tiffs(path, destination):
     with zipfile.ZipFile(path) as archive:
         infos = archive.infolist()
         if len(infos) > MAX_MEMBERS:
-            raise ValueError("Troppi elementi nello ZIP LiDAR.")
+            raise ValueError(tr("Troppi elementi nello ZIP LiDAR."))
         seen, rasters = set(), []
         for info in infos:
             pieces = _member_name(info)
             key = unicodedata.normalize("NFC", "/".join(pieces)).casefold()
             if key in seen:
-                raise ValueError("Percorsi duplicati nello ZIP LiDAR.")
+                raise ValueError(tr("Percorsi duplicati nello ZIP LiDAR."))
             seen.add(key)
             if info.is_dir() or Path(pieces[-1]).suffix.lower() not in TIFF_SUFFIXES:
                 continue
             if info.flag_bits & 1 or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
-                raise ValueError("TIFF cifrato o compressione ZIP non supportata.")
+                raise ValueError(tr("TIFF cifrato o compressione ZIP non supportata."))
             if not 4 <= info.file_size <= MAX_MEMBER_BYTES:
-                raise ValueError("Dimensione TIFF fuori dai limiti dello ZIP LiDAR.")
+                raise ValueError(tr("Dimensione TIFF fuori dai limiti dello ZIP LiDAR."))
             rasters.append(info)
         if not rasters or len(rasters) > MAX_TIFFS:
-            raise ValueError("Nessun GeoTIFF valido o troppe tavole nello ZIP LiDAR.")
+            raise ValueError(tr("Nessun GeoTIFF valido o troppe tavole nello ZIP LiDAR."))
         selected = _preferred(rasters, lambda i: i.filename.rsplit("/", 1)[-1])
         total = sum(i.file_size for i in selected)
         if total > MAX_TOTAL_BYTES or total > shutil.disk_usage(destination).free:
-            raise ValueError("Spazio insufficiente o ZIP LiDAR oltre il limite di estrazione.")
+            raise ValueError(tr("Spazio insufficiente o ZIP LiDAR oltre il limite di estrazione."))
         files = []
         for index, info in enumerate(selected):
             target = Path(destination) / ("%04d.tif" % index)
@@ -120,7 +121,7 @@ def _extract_tiffs(path, destination):
             with archive.open(info) as src, target.open("xb") as dst:
                 magic = src.read(4)
                 if magic not in TIFF_MAGIC:
-                    raise ValueError("Un file .tif nello ZIP non ha un'intestazione TIFF.")
+                    raise ValueError(tr("Un file .tif nello ZIP non ha un'intestazione TIFF."))
                 dst.write(magic)
                 written = len(magic)
                 while True:
@@ -129,10 +130,10 @@ def _extract_tiffs(path, destination):
                         break
                     written += len(block)
                     if written > info.file_size or written > MAX_MEMBER_BYTES:
-                        raise ValueError("Dimensione estratta superiore a quella ammessa.")
+                        raise ValueError(tr("Dimensione estratta superiore a quella ammessa."))
                     dst.write(block)
                 if written != info.file_size:
-                    raise ValueError("TIFF troncato nello ZIP LiDAR.")
+                    raise ValueError(tr("TIFF troncato nello ZIP LiDAR."))
             files.append(str(target))
         return files
 
@@ -141,10 +142,10 @@ def _extract_tiffs(path, destination):
 def lidar_sources(source):
     """Only GeoTIFFs, no VRT/XML/sidecars; private extraction cleaned on failure."""
     if not source or not os.fspath(source).strip():
-        raise ValueError("Selezionare un archivio o una cartella LiDAR.")
+        raise ValueError(tr("Selezionare un archivio o una cartella LiDAR."))
     source = Path(source)
     if source.is_symlink() or not source.exists():
-        raise ValueError("Selezionare un file o una cartella LiDAR locale, non un link.")
+        raise ValueError(tr("Selezionare un file o una cartella LiDAR locale, non un link."))
     if source.is_file() and source.suffix.lower() == ".zip":
         with tempfile.TemporaryDirectory(prefix="smg_lidar_") as temporary:
             yield _extract_tiffs(source, temporary)
@@ -158,10 +159,10 @@ def lidar_sources(source):
                 if is_tiff(p):
                     items.append(str(p))
                     if len(items) > MAX_TIFFS:
-                        raise ValueError("Troppe tavole TIFF: selezionare una cartella piu' piccola.")
+                        raise ValueError(tr("Troppe tavole TIFF: selezionare una cartella piu' piccola."))
         items = _preferred(sorted(items), lambda p: Path(p).name)
     else:
         items = [str(source)] if is_tiff(source) else []
     if not items:
-        raise ValueError("Nessun TIFF locale valido nel LiDAR indicato.")
+        raise ValueError(tr("Nessun TIFF locale valido nel LiDAR indicato."))
     yield items

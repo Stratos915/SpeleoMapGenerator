@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """SpeleoMap Generator - LAYOUT: tavole PDF (pagina, mappa, griglia, cartiglio)."""
+from .smg_i18n import tr
 import os
 import math
 import struct
@@ -44,7 +45,7 @@ def drawing_crs():
         'AXIS["drawing x",east,ORDER[1],LENGTHUNIT["metre",1]],'
         'AXIS["drawing y",north,ORDER[2],LENGTHUNIT["metre",1]]]')
     if not crs.isValid() or crs.mapUnits() != Qgis.DistanceUnit.Meters:
-        raise RuntimeError("CRS locale metrico delle tavole non disponibile.")
+        raise RuntimeError(tr("CRS locale metrico delle tavole non disponibile."))
     return crs
 
 
