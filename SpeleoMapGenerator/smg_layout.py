@@ -22,6 +22,7 @@ from qgis.PyQt.QtGui import QColor, QFont
 from qgis.core import QgsLayoutMeasurement, QgsLayoutItemLegend, QgsLegendStyle  # noqa: E402
 from qgis.PyQt.QtCore import Qt  # noqa: E402
 from .smg_geometry import *  # noqa: F401,F403
+from .smg_layout_rules import grid_precision, table_batches, table_page_count
 
 
 PAGE_W, PAGE_H = 420.0, 297.0
@@ -34,6 +35,24 @@ FOOTER_H = 42.0
 
 
 GRID_PAD = 9.0
+
+
+def drawing_crs():
+    """Metric engineering coordinates; profiles/sections are not geographic XY."""
+    crs = QgsCoordinateReferenceSystem.fromWkt(
+        'ENGCRS["SpeleoMap local drawing",EDATUM["Local drawing datum"],CS[Cartesian,2],'
+        'AXIS["drawing x",east,ORDER[1],LENGTHUNIT["metre",1]],'
+        'AXIS["drawing y",north,ORDER[2],LENGTHUNIT["metre",1]]]')
+    if not crs.isValid() or crs.mapUnits() != Qgis.DistanceUnit.Meters:
+        raise RuntimeError("CRS locale metrico delle tavole non disponibile.")
+    return crs
+
+
+def dxf_frame(map_item, prefix):
+    """Use the exact extent, interval, and annotation precision of the PDF map."""
+    g = next((g for g in map_item.grids().asList() if g.enabled()), None)
+    return dict(prefix=prefix, ext=map_item.extent(), iv=g.intervalX() if g else None,
+                grid=g is not None, decimals=g.annotationPrecision() if g else 0)
 
 
 def choose_scale(w_m, h_m, frame_w_mm, frame_h_mm):
@@ -87,7 +106,7 @@ def add_page(layout, idx, crs, layers, extent, scale_hint, title, subtitle, info
         g.setCrossLength(1.5)
         g.setGridLineColor(QColor(120, 120, 120))
         g.setAnnotationEnabled(True)
-        g.setAnnotationPrecision(0 if iv >= 1 else 1)
+        g.setAnnotationPrecision(grid_precision(iv))
         tf = QgsTextFormat()
         tf.setFont(QFont("Arial"))
         tf.setSize(7)
@@ -138,6 +157,8 @@ def add_page(layout, idx, crs, layers, extent, scale_hint, title, subtitle, info
 
     sb = QgsLayoutItemScaleBar(layout)
     sb.setLinkedMap(mp)
+    layout.addLayoutItem(sb)
+    sb.applyDefaultSize()
     sb.setStyle("Single Box")
     sb.setUnits(QgsUnitTypes.DistanceMeters)
     sb.setUnitLabel("m")
@@ -150,8 +171,7 @@ def add_page(layout, idx, crs, layers, extent, scale_hint, title, subtitle, info
     stf.setSize(7)
     sb.setTextFormat(stf)
     sb.setHeight(2.0)
-    layout.addLayoutItem(sb)
-    sb.applyDefaultSize()
+    sb.resizeToMinimumWidth()
     mv(sb, xA + 26, fy0 + 31.5)
 
     # colonna B: legenda grafica
@@ -219,8 +239,8 @@ def add_page(layout, idx, crs, layers, extent, scale_hint, title, subtitle, info
         except Exception:
             pass
         layout.addLayoutItem(pic)
-        mv(pic, xD + 2, y, 50, 13)
-        y += 14
+        mv(pic, xD + 2, y, 50, 10)
+        y += 11
     g_lb = text(meta.get("group") or "", xD + 2, y, 50, 9, 8, True)
     g_lb.setHAlign(Qt.AlignHCenter)
     y += 9
@@ -360,8 +380,8 @@ def add_table_page(layout, idx, title, subtitle, info, note, meta, headers, rows
         except Exception:
             pass
         layout.addLayoutItem(pic)
-        mv(pic, xD + 2, y, 50, 13)
-        y += 14
+        mv(pic, xD + 2, y, 50, 10)
+        y += 11
     g_lb = text(meta.get("group") or "", xD + 2, y, 50, 9, 8, True)
     g_lb.setHAlign(Qt.AlignHCenter)
     y += 9

@@ -450,12 +450,12 @@ def process_new_part(p, cfg, step):
     title = (p.get("title") or os.path.splitext(os.path.basename(p["las"]))[0]).strip()
     step("Elaborazione della parte %s (%s)..." % (p["label"], title))
     out = os.path.join(cfg["out_dir"], "parti", title.replace(" ", "_").replace("'", ""))
-    params = dict(las_path=p["las"], crs=cfg["crs"], crs_confirmed=cfg.get("crs_confirmed") is True, cave_name=title, location=d.get("location", ""),
+    params = dict(las_path=p["las"], crs=cfg["crs"], crs_confirmed=cfg.get("crs_confirmed") is True, grid=cfg.get("grid", True), cave_name=title, location=d.get("location", ""),
                   authors=d.get("authors", ""), survey_date=d.get("survey_date", ""), station_step=2.0, section_step=5.0,
                   section_thickness=0.10, profile_halfwidth=0.30, out_dir=out, axis_layer=p.get("axis_layer"),
                   entrance_station=("" if parse_en(p.get("entrance")) else (p.get("entrance") or "").strip()),
                   entrance_latlon=None, entrance_alt=None, group=d.get("group", ""), logo=d.get("logo", ""),
-                  drafter=d.get("drafter", ""), instruments=d.get("instruments", "Scansione LiDAR"), grade=d.get("grade", ""),
+                  drafter=d.get("drafter", ""), instruments=d.get("instruments", "Scansione LiDAR"), grade="n.d.",
                   oggetto="Pianta - Profilo longitudinale - Sezioni",
                   terrain=dict(enable=True, basemap=d.get("basemap", "esri"), dem="auto", dem_file="", catasto=False,
                                buffer=30, profile_line=True, align=False, lidar_path=""),
@@ -616,7 +616,7 @@ def build_all(cfg, progress=None):
                                                                    c["how"].split(":")[0]) for c in conns))
         u = build_union([dict(label=P["label"], title=P["title"], group=P["group"], length=P["length"]) for P in parts],
                         name, out_dir, crs, info_extra=info, meta=cfg.get("meta"),
-                        layout_name="%s%s" % (cfg["prefix"], name), extras=extras)
+                        layout_name="%s%s" % (cfg["prefix"], name), extras=extras, grid=cfg.get("grid", True))
         res["pdf"] = u["pdf"]
         res["keep"] += u.get("keep", [])
         if cfg.get("qgz", True):

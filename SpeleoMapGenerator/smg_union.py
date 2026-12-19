@@ -44,7 +44,7 @@ def _relabel_entrances(lyr, prefix, crs, name):
     return m
 
 
-def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_name=None, extras=None):
+def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_name=None, extras=None, grid=True):
     """parts: [dict(label='A', title='Rodini', group='SpeleoMap DEV - Rodini', length=..., entr_z=[...])].
     extras: elementi di riferimento esterni alle grotte (sentieri, tetti...): [dict(layer=QgsVectorLayer, legend='...')],
     disegnati sotto le grotte nella pianta d'insieme e nell'inquadramento."""
@@ -123,7 +123,7 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
             "Le parti non si sovrappongono: la posizione reciproca viene dalla georeferenziazione di ciascun rilievo "
             "(GPS del telefono, incertezza di alcuni metri). Nord di reticolo (%s)." % crs.authid())
     add_page(layout, 0, crs, plan_layers, ext, None, name, "PIANTA D'INSIEME", info, note,
-             grid=True, north=True, meta=dict(meta, tav="1 di %d" % n_tav), legend=leg)
+             grid=grid, north=True, meta=dict(meta, tav="1 di %d" % n_tav), legend=leg)
 
     # ---- profilo e sezioni di ogni parte
     idx = 1
@@ -141,16 +141,16 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
               (pr["profilo_stazioni"], "Stazioni e sezioni")]
         if pr.get("profilo_terreno") is not None:
             lg.append((pr["profilo_terreno"], "Superficie del terreno (DEM)"))
-        add_page(layout, idx, crs, lay, e, None, name, "PROFILO LONGITUDINALE - %s (%s)" % (p["label"], p["title"]), info,
+        add_page(layout, idx, pr["profilo_proiezione"].crs(), lay, e, None, name, "PROFILO LONGITUDINALE - %s (%s)" % (p["label"], p["title"]), info,
                  "Parte %s - %s. Ascisse: progressiva lungo l'asse della parte (m). Ordinate: quota (m).\n"
                  "Scala orizzontale = scala verticale." % (p["label"], p["title"]),
-                 grid=True, north=False, meta=dict(meta, tav="%d di %d" % (idx + 1, n_tav)), legend=lg)
+                 grid=grid, north=False, meta=dict(meta, tav="%d di %d" % (idx + 1, n_tav)), legend=lg)
         idx += 1
         se = p["L"]["Sezioni (coord. locali)"]
         lay = [se.get(k) for k in ("sezioni_etichette", "sezioni_asse", "sezioni_punti", "sezioni_profilo")]
         e = QgsRectangle(se["sezioni_punti"].extent())
         e.combineExtentWith(se["sezioni_etichette"].extent())
-        add_page(layout, idx, crs, [l for l in lay if l is not None], e, None, name,
+        add_page(layout, idx, se["sezioni_punti"].crs(), [l for l in lay if l is not None], e, None, name,
                  "SEZIONI TRASVERSALI - %s (%s)" % (p["label"], p["title"]), info,
                  "Parte %s - %s. Viste nel verso della progressiva della parte." % (p["label"], p["title"]),
                  grid=False, north=False, meta=dict(meta, tav="%d di %d" % (idx + 1, n_tav)),
@@ -194,12 +194,13 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
             tleg.append((T["curve di livello"], "Curve di livello"))
         add_page(layout, idx, crs, lay, bb, None, name, "INQUADRAMENTO", info,
                  "Inquadramento delle parti sul terreno. Immagini (c) Esri, Maxar, Earthstar Geographics;\n" + dem_note,
-                 grid=True, north=True, meta=dict(meta, tav="%d di %d" % (idx + 1, n_tav)), legend=tleg)
+                 grid=grid, north=True, meta=dict(meta, tav="%d di %d" % (idx + 1, n_tav)), legend=tleg)
 
     pdf = os.path.join(out_dir, "%s.pdf" % name.replace(" ", "_").replace("'", ""))
     st = QgsLayoutExporter.PdfExportSettings()
     st.dpi = 300
     st.rasterizeWholeImage = False
+    st.textRenderFormat = Qgis.TextRenderFormat.AlwaysText
     res = QgsLayoutExporter(layout).exportToPdf(pdf, st)
     if res != QgsLayoutExporter.Success:
         raise RuntimeError("Esportazione PDF fallita (codice %s)" % res)

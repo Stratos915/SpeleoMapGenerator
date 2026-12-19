@@ -118,10 +118,13 @@ class InsiemeDialog(QDialog):
         h = QHBoxLayout()
         self.c_pdf = QCheckBox("Tavole PDF d'insieme")
         self.c_las = QCheckBox("LAS d'insieme")
+        self.c_grid = QCheckBox("Griglia nelle tavole d'insieme")
+        self.c_grid.setChecked(QgsSettings().value(SK + "grid", "true") == "true")
         self.c_3d = QCheckBox("Vista 3D percorribile")
         for c in (self.c_pdf, self.c_las, self.c_3d):
             c.setChecked(True)
             h.addWidget(c)
+        h.addWidget(self.c_grid)
         h.addStretch(1)
         v.addLayout(h)
         self.msg = QLabel("")
@@ -420,7 +423,7 @@ class InsiemeDialog(QDialog):
         cfg = dict(name=name, out_dir=out, crs=self.crs.crs(), prefix=PREFIX, parts=parts, connections=self._conns(),
                    part_defaults=part_defaults, level_parts=self.lv_parts.text().strip(),
                    level_z=(self.lv_z.text().strip().replace(",", ".") or None),
-                   pdf=self.c_pdf.isChecked(), las=self.c_las.isChecked(), viewer3d=self.c_3d.isChecked(),
+                   pdf=self.c_pdf.isChecked(), grid=self.c_grid.isChecked(), las=self.c_las.isChecked(), viewer3d=self.c_3d.isChecked(),
                    meta=meta, info_extra=info)
         if not self._confirm_crs(parts, cfg["connections"]):
             return

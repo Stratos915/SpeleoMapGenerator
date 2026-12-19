@@ -138,6 +138,9 @@ class TracceDialog(QDialog):
         self.ent = QLineEdit(st.value(SK + "tr_ent", ""))
         self.ent.setPlaceholderText("vuoto = automatico; stazione (S0, fine) del primo profilo")
         f.addRow("Ingresso", self.ent)
+        self.c_grid = QCheckBox("Griglia metrica nelle tavole PDF/DXF")
+        self.c_grid.setChecked(QgsSettings().value(SK + "grid", "true") == "true")
+        f.addRow("", self.c_grid)
         self.c_3d = QCheckBox("Vista 3D percorribile")
         self.c_3d.setChecked(True)
         f.addRow("", self.c_3d)
@@ -286,14 +289,14 @@ class TracceDialog(QDialog):
         letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
         section_lines = [dict(lab=(nm or (letters[i] if i < 26 else "S%d" % i)), pts=pts) for i, (nm, pts) in enumerate(secs)]
         extra = [dict(lab=(nm or "Profilo %d" % (i + 2)), pts=pts) for i, (nm, pts) in enumerate(profs[1:])]
-        params = dict(las_path=las, crs=crs, crs_confirmed=True, cave_name=name, location=st.value(SK + "location", ""),
+        params = dict(las_path=las, crs=crs, crs_confirmed=True, grid=self.c_grid.isChecked(), cave_name=name, location=st.value(SK + "location", ""),
                       authors=st.value(SK + "authors", ""), survey_date=st.value(SK + "survey_date", ""),
                       station_step=2.0, section_step=5.0, section_thickness=self.th.value(),
                       profile_halfwidth=self.phw.value(), out_dir=out, axis_layer=axis_layer,
                       entrance_station=self.ent.text().strip(), entrance_latlon=None, entrance_alt=None,
                       group=st.value(SK + "group", ""), logo=st.value(SK + "logo", ""),
                       drafter=st.value(SK + "drafter", ""), instruments=st.value(SK + "instruments", "Scansione LiDAR"),
-                      grade=st.value(SK + "grade", ""), oggetto="Pianta - Profili - Sezioni",
+                      grade="n.d.", oggetto="Pianta - Profili - Sezioni",
                       terrain=dict(enable=True, basemap=st.value(SK + "terrain_base", "esri"), dem="auto", dem_file="",
                                    catasto=False, buffer=30, profile_line=True, align=False, lidar_path=""),
                       entrance_style=None, viewer3d=self.c_3d.isChecked(), viewer_points=1000000, survey_type="grotta",

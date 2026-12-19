@@ -24,6 +24,7 @@ from .smg_util import *  # noqa: F401,F403
 from .smg_profile_data import profile_samples, value_at, write_profile_csv, profile_lines
 from .smg_export_cave import write_svx, write_compass_dat, build_shots
 from .smg_metrics import chainages, numeric, profile_metrics, shot_totals
+from .smg_layout_rules import grade_or_unknown
 from .smg_input_las import *  # noqa: F401,F403
 from .smg_geometry import *  # noqa: F401,F403
 from .smg_layers import *  # noqa: F401,F403
@@ -112,7 +113,7 @@ def generate(params, progress=None):
     style_marker(stations, "255,255,255", "200,0,0", 1.6)
     label(stations, "station_id", 6, around=True, dist=0.8, color="#b00000")
 
-    outline_l = mem_layer("Polygon", "contorno", crs, [("area_m2", "d")])
+    outline_l = mem_layer("MultiPolygon", "contorno", crs, [("area_m2", "d")])
     add_rows(outline_l, [(outline, [round(outline.area(), 1)])])
     style_fill(outline_l, "255,255,255,0", "0,0,0", 0.6)
 
@@ -121,6 +122,8 @@ def generate(params, progress=None):
 
     # ---------------- SEZIONI
     step("Sezioni trasversali...")
+    local_crs = drawing_crs()
+    show_grid = bool(params.get("grid", True))
     sec_pos = []
     sv = sec_step / 2.0 if L < sec_step * 2 else sec_step
     while sv < L - 0.25:
@@ -219,21 +222,21 @@ def generate(params, progress=None):
         sa, sb = np.concatenate(sec_pts_a), np.concatenate(sec_pts_b)
     else:
         sa, sb = np.array([0.0]), np.array([0.0])
-    sec_points = points_layer("sezioni_punti", crs, sa, sb, "40,40,40", 0.15)
-    sec_shape = mem_layer("Polygon", "sezioni_profilo", crs, [("sezione", "s")])
+    sec_points = points_layer("sezioni_punti", local_crs, sa, sb, "40,40,40", 0.15)
+    sec_shape = mem_layer("MultiPolygon", "sezioni_profilo", local_crs, [("sezione", "s")])
     add_rows(sec_shape, sec_outline_rows)
     style_fill(sec_shape, "225,215,195,255", "0,0,0", 0.25)
-    sec_labels = mem_layer("Point", "sezioni_etichette", crs, [("txt", "s")])
+    sec_labels = mem_layer("Point", "sezioni_etichette", local_crs, [("txt", "s")])
     add_rows(sec_labels, sec_lab_rows)
     style_marker(sec_labels, "0,0,0,0", "0,0,0,0", 0.1)
     label(sec_labels, "txt", 9, bold=True, around=False)
-    sec_axis = mem_layer("LineString", "sezioni_asse", crs, [])
+    sec_axis = mem_layer("LineString", "sezioni_asse", local_crs, [])
     add_rows(sec_axis, sec_axis_rows)
     style_line(sec_axis, "200,0,0", 0.2, dash=True)
-    sec_floor = mem_layer("LineString", "sezioni_pavimento", crs, [("sezione", "s")])
+    sec_floor = mem_layer("LineString", "sezioni_pavimento", local_crs, [("sezione", "s")])
     add_rows(sec_floor, [(QgsGeometry.fromPolylineXY([QgsPointXY(x, y) for x, y in sg]), [lab]) for sg, lab in sec_floor_rows])
     style_line(sec_floor, "150,90,20", 0.35)
-    sec_roof = mem_layer("LineString", "sezioni_volta", crs, [("sezione", "s")])
+    sec_roof = mem_layer("LineString", "sezioni_volta", local_crs, [("sezione", "s")])
     add_rows(sec_roof, [(QgsGeometry.fromPolylineXY([QgsPointXY(x, y) for x, y in sg]), [lab]) for sg, lab in sec_roof_rows])
     style_line(sec_roof, "0,110,160", 0.35)
 
@@ -258,10 +261,10 @@ def generate(params, progress=None):
                                zmin=float(z[m2].min()) + oy, zmax=float(z[m2].max()) + oy))
     _ps = np.concatenate([s_all[mslab]] + [e["s"] for e in extra_prof])
     _pz = np.concatenate([z[mslab]] + [e["z"] for e in extra_prof])
-    prof_bg = points_layer("profilo_proiezione", crs, s_all[::dec2], z[::dec2], "190,190,190", 0.12)
-    prof_pts = points_layer("profilo_sezione", crs, _ps, _pz, "30,30,30", 0.18)
+    prof_bg = points_layer("profilo_proiezione", local_crs, s_all[::dec2], z[::dec2], "190,190,190", 0.12)
+    prof_pts = points_layer("profilo_sezione", local_crs, _ps, _pz, "30,30,30", 0.18)
     prof_shape_g = occupancy_polygon(s_all[mslab], z[mslab], 0.1, min_count=1, smooth=0.1, min_area=0.0)
-    prof_shape = mem_layer("Polygon", "profilo_contorno", crs, [])
+    prof_shape = mem_layer("MultiPolygon", "profilo_contorno", local_crs, [])
     if prof_shape_g is not None:
         add_rows(prof_shape, [(prof_shape_g, [])])
     for e in extra_prof:
@@ -274,9 +277,9 @@ def generate(params, progress=None):
     for e in extra_prof:
         _f, _r = envelope(e["s"], e["z"], 0.25, min_count=3, min_height=0.3, max_gap_bins=1)
         pfl, prf = list(pfl) + list(_f), list(prf) + list(_r)
-    prof_floor = lines_layer("profilo_pavimento", crs, pfl, "pavimento")
+    prof_floor = lines_layer("profilo_pavimento", local_crs, pfl, "pavimento")
     style_line(prof_floor, "150,90,20", 0.35)
-    prof_roof = lines_layer("profilo_volta", crs, prf, "volta")
+    prof_roof = lines_layer("profilo_volta", local_crs, prf, "volta")
     style_line(prof_roof, "0,110,160", 0.35)
 
     # stessi campioni usati per disegno e metriche (passo 3.1)
@@ -548,8 +551,8 @@ def generate(params, progress=None):
         context_l = points_layer("resto_rilievo", crs, cx_, cy_, "205,205,205", 0.10)
 
     zmax = float(z.max())
-    prof_st = mem_layer("LineString", "profilo_stazioni", crs, [("station_id", "s")])
-    prof_stl = mem_layer("Point", "profilo_stazioni_lab", crs, [("station_id", "s")])
+    prof_st = mem_layer("LineString", "profilo_stazioni", local_crs, [("station_id", "s")])
+    prof_stl = mem_layer("Point", "profilo_stazioni_lab", local_crs, [("station_id", "s")])
     r1, r2 = [], []
     for f in stations.getFeatures():
         s0 = f["s_m"]
@@ -645,7 +648,7 @@ def generate(params, progress=None):
         "Localita': %s  -  Data rilievo: %s" % (params.get("location") or "-", params.get("survey_date") or "-"),
         "Rilevatori: %s" % (params.get("authors") or "-"),
         "Elaborazione grafica: %s" % (params.get("drafter") or "-"),
-        "Strumenti: %s  -  Grado: %s" % (params.get("instruments") or "Scansione LiDAR", params.get("grade") or "n.d."),
+        "Strumenti: %s  -  Grado UIS dichiarato: %s" % (params.get("instruments") or "Scansione LiDAR", grade_or_unknown(params.get("grade"))),
         "Dati: %s punti - %s" % ("{:,}".format(n_all).replace(",", "."), os.path.basename(las)),
         "Sistema di riferimento: %s %s" % (crs.authid(), crs.description()),
     ]
@@ -687,7 +690,8 @@ def generate(params, progress=None):
                           (100 * metrics["coverage_fraction"]))
     info_lines.append("QGIS %s / SpeleoMap Generator 1.1 - %s" % (Qgis.version().split("-")[0], datetime.date.today().strftime("%d/%m/%Y")))
     info = "\n".join(info_lines)
-    n_tav = 5 if (params.get("terrain") or {}).get("enable") else 4
+    table_count = table_page_count(len(station_positions))
+    n_tav = 3 + table_count + int(bool((params.get("terrain") or {}).get("enable")))
     meta = dict(group=params.get("group") or "Gruppo speleologico", logo=params.get("logo") or "",
                 oggetto=params.get("oggetto") or "Pianta - Profilo longitudinale - Sezioni")
     nord = "Nord di reticolo (%s)." % crs.authid()
@@ -719,7 +723,7 @@ def generate(params, progress=None):
         plan_note = "Contorno ricavato dalla nuvola di punti in proiezione orizzontale.\n" + "; ".join(prep["notes"]) + ". " + nord
     mp_plan, sc_plan = add_page(layout, 0, crs, plan_layers, ext_plan, None, name, "PIANTA", info,
                           plan_note,
-                          grid=True, north=True, meta=dict(meta, tav="1 di %d" % n_tav), legend=plan_leg)
+                          grid=show_grid, north=True, meta=dict(meta, tav="1 di %d" % n_tav), legend=plan_leg)
 
     # ---------------- DEM (scaricato una sola volta: serve al profilo e all'inquadramento)
     tparams = params.get("terrain") or {}
@@ -856,7 +860,7 @@ def generate(params, progress=None):
                     terr_rows.append((s_k, pk[0], pk[1], zd, zt, zr, (zt - zr) if zr is not None else None))
                     tpts.append(QgsPointXY(s_k, zt))
                 if len(tpts) > 1:
-                    prof_terr = mem_layer("LineString", "profilo_terreno", crs, [("fonte", "s"), ("correzione_m", "d")])
+                    prof_terr = mem_layer("LineString", "profilo_terreno", local_crs, [("fonte", "s"), ("correzione_m", "d")])
                     add_rows(prof_terr, [(QgsGeometry.fromPolylineXY(tpts), [_dsrc, round(t_off, 2)])])
                     style_line(prof_terr, "40,120,30", 0.5)
                     prof_terr = persist_layers(gpkg, [(prof_terr, "profilo_terreno")])[0]
@@ -900,10 +904,10 @@ def generate(params, progress=None):
         prof_layers.insert(2, prof_terr)
         _te = prof_terr.extent()
         ext_prof.combineExtentWith(QgsRectangle(0, _te.yMinimum() - 0.5, L, _te.yMaximum() + 1.0))
-    mp_prof, sc_prof = add_page(layout, 1, crs, prof_layers, ext_prof, None, name, "PROFILO LONGITUDINALE", info,
+    mp_prof, sc_prof = add_page(layout, 1, local_crs, prof_layers, ext_prof, None, name, "PROFILO LONGITUDINALE", info,
                           "Ascisse: progressiva lungo l'asse (m). Ordinate: quota (m).\n"
                           "Scala orizzontale = scala verticale." + (("\n" + terr_note) if terr_note else ""),
-                          grid=True, north=False, meta=dict(meta, tav="2 di %d" % n_tav),
+                          grid=show_grid, north=False, meta=dict(meta, tav="2 di %d" % n_tav),
                           legend=[(prof_shape, "Sezione lungo l'asse (fascia +/-%.2f m)" % phw),
                                   (prof_bg, "Proiezione dell'intera cavita'"), (prof_st, "Stazioni e sezioni")] +
                                  ([(prof_terr, "Superficie del terreno (DEM)")] if prof_terr is not None else []))
@@ -911,7 +915,7 @@ def generate(params, progress=None):
     sec_layers = [sec_labels, sec_axis, sec_points, sec_shape]
     ext_sec = QgsRectangle(sec_points.extent())
     ext_sec.combineExtentWith(sec_labels.extent())
-    mp_sec, sc_sec = add_page(layout, 2, crs, sec_layers, ext_sec, None, name, "SEZIONI TRASVERSALI", info,
+    mp_sec, sc_sec = add_page(layout, 2, local_crs, sec_layers, ext_sec, None, name, "SEZIONI TRASVERSALI", info,
                          ("Viste con l'estremo A della traccia a sinistra e A' a destra.\n"
                           "Fascia +/-%.2f m, sezioni sulle tracce disegnate (asse rosso = incrocio con l'asse della grotta)." % th
                           if user_sec else "Viste nel verso della progressiva (da S0 verso la fine).\n"
@@ -959,13 +963,14 @@ def generate(params, progress=None):
     zf0, zf1 = cave_st[0]["z"], cave_st[-1]["z"]
     rows.append(["Totale", "", _f(totals["chord_3d_m"], "%.2f"), "", _f((zf1 - zf0) if zf0 is not None and zf1 is not None else None, "%+.2f"),
                  "corde 2D %s m" % _f(totals["plan_chord_m"], "%.2f")])
-    add_table_page(layout, 3, name, "TABELLA POLIGONALE DERIVATA", info,
-                   "Tratte rettilinee tra stazioni (passo %.1f m, fine inclusa).\n"
-                   "Azimut di reticolo; distanze in metri di reticolo, inclinate tra quote del pavimento.\n"
-                   "Corde 3D: %s m; asse in pianta: %.1f m. Quote mancanti: n.d." % (st_step, _f(totals["chord_3d_m"], "%.1f"), L),
-                   dict(meta, tav="4 di %d" % n_tav),
-                   ["Tratta", "Azimut ret. (°)", "Lunghezza (m)", "Pendenza (°)", "Dislivello (m)", "Note"], rows,
-                   [26, 24, 26, 26, 26, 50], bold_last=True)
+    for i, batch in enumerate(table_batches(rows)):
+        add_table_page(layout, 3 + i, name, "TABELLA POLIGONALE DERIVATA", info,
+                       "Tratte rettilinee tra stazioni (passo %.1f m, fine inclusa).\n"
+                       "Azimut di reticolo; distanze in metri di reticolo, inclinate tra quote del pavimento.\n"
+                       "Corde 3D: %s m; asse in pianta: %.1f m. Quote mancanti: n.d." % (st_step, _f(totals["chord_3d_m"], "%.1f"), L),
+                       dict(meta, tav="%d di %d" % (4 + i, n_tav)),
+                       ["Tratta", "Azimut ret. (°)", "Lunghezza (m)", "Pendenza (°)", "Dislivello (m)", "Note"], batch,
+                       [26, 24, 26, 26, 26, 50], bold_last=(i == table_count - 1))
 
     # CSV della poligonale e delle stazioni: celle vuote quando non determinate.
     import csv
@@ -1101,9 +1106,9 @@ def generate(params, progress=None):
                 proj.addMapLayer(l, False)
                 g_terr.addLayer(l)
         g_terr.setItemVisibilityChecked(False)
-        add_page(layout, 4, crs, t_layers, bb, None, name, "INQUADRAMENTO", info,
+        add_page(layout, 3 + table_count, crs, t_layers, bb, None, name, "INQUADRAMENTO", info,
                  "Inquadramento della grotta sul terreno (margine %d m).\n" % tbuf + "\n".join(credits),
-                 grid=True, north=True, meta=dict(meta, tav="5 di %d" % n_tav), legend=t_leg)
+                 grid=show_grid, north=True, meta=dict(meta, tav="%d di %d" % (n_tav, n_tav)), legend=t_leg)
 
     # ---------------- 3D (Fase 5): asse e stazioni con la quota, per la vista 3D di QGIS e il visualizzatore HTML
     axis3d, st3d = [], []
@@ -1166,6 +1171,7 @@ def generate(params, progress=None):
     st = QgsLayoutExporter.PdfExportSettings()
     st.dpi = 300
     st.rasterizeWholeImage = False
+    st.textRenderFormat = Qgis.TextRenderFormat.AlwaysText
     res = exp.exportToPdf(pdf, st)
     if res != QgsLayoutExporter.Success:
         raise RuntimeError("Esportazione PDF fallita (codice %s)" % res)
@@ -1182,20 +1188,20 @@ def generate(params, progress=None):
                                    ("SP_PLAN_SECTIONS", traces, None, 0, False, False),
                                    ("SP_PLAN_SECTION_LABELS", tr_lab, "txt", 2.5, True, True)] +
                                   ([("SP_PLAN_SPOT_HEIGHTS", spots, "txt", 1.8, False, False, "SP_PLAN_SPOT_LABELS")] if spots is not None else []),
-              frame=dict(prefix="SP_PLAN", ext=mp_plan.extent(), iv=nice_round(max(mp_plan.extent().width(), mp_plan.extent().height()) / 8.0, [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500]), grid=True))
+              frame=dxf_frame(mp_plan, "SP_PLAN"))
     write_dxf(dxf_prof, sc_prof, [("SP_LONG_OUTLINE", prof_shape, None, 0, False, False),
                                    ("SP_LONG_FLOOR", prof_floor, None, 0, False, False),
                                    ("SP_LONG_ROOF", prof_roof, None, 0, False, False)] +
                                   ([("SP_LONG_TERRAIN", prof_terr, None, 0, False, False)] if prof_terr is not None else []) + [
                                    ("SP_LONG_STATIONS", prof_st, None, 0, False, False),
                                    ("SP_LONG_LABELS", prof_stl, "station_id", 1.8, True, True)],
-              frame=dict(prefix="SP_LONG", ext=mp_prof.extent(), iv=nice_round(max(mp_prof.extent().width(), mp_prof.extent().height()) / 8.0, [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500]), grid=True))
+              frame=dxf_frame(mp_prof, "SP_LONG"))
     write_dxf(dxf_sec, sc_sec, [("SP_SEC_OUTLINE", sec_shape, None, 0, False, False),
                                  ("SP_SEC_FLOOR", sec_floor, None, 0, False, False),
                                  ("SP_SEC_ROOF", sec_roof, None, 0, False, False),
                                  ("SP_SEC_AXIS", sec_axis, None, 0, False, False),
                                  ("SP_SEC_LABELS", sec_labels, "txt", 2.5, True, True)],
-              frame=dict(prefix="SP_SEC", ext=mp_sec.extent(), iv=nice_round(max(mp_sec.extent().width(), mp_sec.extent().height()) / 8.0, [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500]), grid=False))
+              frame=dxf_frame(mp_sec, "SP_SEC"))
 
 
     write_profile_csv(os.path.join(out_dir, "%s_profilo_dati.csv" % base), samples)
@@ -1237,13 +1243,13 @@ def generate(params, progress=None):
         import json
         with open(os.path.join(out_dir, "%s_parametri.json" % base), "w", encoding="utf-8") as fh:
             json.dump(dict(las_path=las, cave_name=name, group=gname, crs=crs.authid(),
-                           survey_type=prep["kind"], date=datetime.date.today().isoformat(),
+                           survey_type=prep["kind"], date=datetime.date.today().isoformat(), grid=show_grid,
                            crs_confirmed=True, crs_metadata_notes=crs_notes), fh, ensure_ascii=False, indent=1)
     except Exception:
         pass
     step("Fatto.")
     return dict(pdf=pdf, dxf=[dxf_plan, dxf_prof, dxf_sec], gpkg=gpkg, layout=lname,
-                n_points=n_all, length=L, svx=svx_path, dat=dat_path, terrain=terrain_info, entrance=ent_name, entrance_z=(round(ent_z, 2) if ent_z is not None else None), entrance_latlon_las=las_ll, gps_scarto=(round(scarto, 2) if scarto is not None else None), depth=(round(depth, 2) if depth is not None else None), rise=(round(rise, 2) if rise is not None else None), metrics=metrics, metric_file=metric_path, cave_export_note=cave_export_note, sections=len(sections), scales=(sc_plan, sc_prof, sc_sec), viewer3d=viewer3d, qgz=qgz,
+                n_points=n_all, length=L, svx=svx_path, dat=dat_path, terrain=terrain_info, entrance=ent_name, entrance_z=(round(ent_z, 2) if ent_z is not None else None), entrance_latlon_las=las_ll, gps_scarto=(round(scarto, 2) if scarto is not None else None), depth=(round(depth, 2) if depth is not None else None), rise=(round(rise, 2) if rise is not None else None), metrics=metrics, metric_file=metric_path, cave_export_note=cave_export_note, sections=len(sections), pages=layout.pageCollection().pageCount(), scales=(sc_plan, sc_prof, sc_sec), viewer3d=viewer3d, qgz=qgz,
                 survey_type=prep["kind"], access_xy=((round(ent_pt.x(), 3), round(ent_pt.y(), 3)) if prep.get("access") else None),
                 access_src=prep.get("access_src"), threshold_raw=prep.get("threshold_raw"),
                 shift=dict(dx=prep["shift"].dx, dy=prep["shift"].dy, rot=prep["shift"].rot, dz=prep["shift"].dz),
