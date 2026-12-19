@@ -21,8 +21,12 @@ from qgis.core import (
 from qgis.PyQt.QtCore import QVariant, QFile, QIODevice
 from qgis.PyQt.QtGui import QColor, QFont
 from .smg_util import *  # noqa: F401,F403
-from .smg_profile_data import profile_samples, value_at, write_profile_csv
-from .smg_export_cave import write_svx, write_compass_dat
+from .smg_profile_data import profile_samples, value_at, write_profile_csv, profile_lines
+from .smg_export_cave import write_svx, write_compass_dat, build_shots
+from .smg_metrics import chainages, numeric, profile_metrics, shot_totals
+from .smg_layout_rules import grade_or_unknown
+from .smg_version import VERSION
+from .smg_terrain_security import terrain_policy
 from .smg_input_las import *  # noqa: F401,F403
 from .smg_geometry import *  # noqa: F401,F403
 from .smg_layers import *  # noqa: F401,F403
@@ -40,6 +44,12 @@ def generate(params, progress=None):
 
     las = params["las_path"]
     crs = params["crs"]
+    from .smg_crs_guard import validate_inputs
+    crs_notes = validate_inputs([las], crs, confirmed=params.get("crs_confirmed") is True)
+    for key in ("axis_layer", "access_layer", "gallery_layer"):
+        lyr = params.get(key)
+        if lyr is not None and (not lyr.isValid() or not lyr.crs().isValid()):
+            raise ValueError("Layer di input non valido o senza CRS: %s." % key)
     name = (params.get("cave_name") or "Grotta").strip()
     out_dir = params["out_dir"]
     os.makedirs(out_dir, exist_ok=True)
@@ -48,6 +58,9 @@ def generate(params, progress=None):
     th = float(params.get("section_thickness") or 0.10)
     phw = float(params.get("profile_halfwidth") or 0.30)
 
+    step("CRS %s verificato dall'operatore; nessuna riproiezione." % crs.authid())
+    for note in crs_notes:
+        step("Metadati CRS mancanti: %s" % note)
     step("Lettura LAS...")
     x, y, z = read_las(las)
     n_all = len(x)
@@ -87,6 +100,7 @@ def generate(params, progress=None):
         axis_pts = centerline(x, y, step=max(0.5, cell * 4))
     V = np.array([[p.x(), p.y()] for p in axis_pts])
     s_all, o_all, L = project_on_polyline(V, x, y)
+    station_positions = chainages(L, st_step)
 
     axis = mem_layer("LineString", "asse", crs, [("length_m", "d")])
     add_rows(axis, [(QgsGeometry.fromPolylineXY(axis_pts), [round(L, 2)])])
@@ -94,17 +108,14 @@ def generate(params, progress=None):
 
     stations = mem_layer("Point", "stazioni", crs, [("station_id", "s"), ("s_m", "d")])
     rows = []
-    sv, k = 0.0, 0
-    while sv <= L + 1e-6:
+    for k, sv in enumerate(station_positions):
         p, d = point_and_dir_at(V, sv)
-        rows.append((QgsGeometry.fromPointXY(QgsPointXY(p[0], p[1])), ["S%d" % k, round(sv, 2)]))
-        sv += st_step
-        k += 1
+        rows.append((QgsGeometry.fromPointXY(QgsPointXY(p[0], p[1])), ["S%d" % k, sv]))
     add_rows(stations, rows)
     style_marker(stations, "255,255,255", "200,0,0", 1.6)
     label(stations, "station_id", 6, around=True, dist=0.8, color="#b00000")
 
-    outline_l = mem_layer("Polygon", "contorno", crs, [("area_m2", "d")])
+    outline_l = mem_layer("MultiPolygon", "contorno", crs, [("area_m2", "d")])
     add_rows(outline_l, [(outline, [round(outline.area(), 1)])])
     style_fill(outline_l, "255,255,255,0", "0,0,0", 0.6)
 
@@ -113,6 +124,8 @@ def generate(params, progress=None):
 
     # ---------------- SEZIONI
     step("Sezioni trasversali...")
+    local_crs = drawing_crs()
+    show_grid = bool(params.get("grid", True))
     sec_pos = []
     sv = sec_step / 2.0 if L < sec_step * 2 else sec_step
     while sv < L - 0.25:
@@ -211,21 +224,21 @@ def generate(params, progress=None):
         sa, sb = np.concatenate(sec_pts_a), np.concatenate(sec_pts_b)
     else:
         sa, sb = np.array([0.0]), np.array([0.0])
-    sec_points = points_layer("sezioni_punti", crs, sa, sb, "40,40,40", 0.15)
-    sec_shape = mem_layer("Polygon", "sezioni_profilo", crs, [("sezione", "s")])
+    sec_points = points_layer("sezioni_punti", local_crs, sa, sb, "40,40,40", 0.15)
+    sec_shape = mem_layer("MultiPolygon", "sezioni_profilo", local_crs, [("sezione", "s")])
     add_rows(sec_shape, sec_outline_rows)
     style_fill(sec_shape, "225,215,195,255", "0,0,0", 0.25)
-    sec_labels = mem_layer("Point", "sezioni_etichette", crs, [("txt", "s")])
+    sec_labels = mem_layer("Point", "sezioni_etichette", local_crs, [("txt", "s")])
     add_rows(sec_labels, sec_lab_rows)
     style_marker(sec_labels, "0,0,0,0", "0,0,0,0", 0.1)
     label(sec_labels, "txt", 9, bold=True, around=False)
-    sec_axis = mem_layer("LineString", "sezioni_asse", crs, [])
+    sec_axis = mem_layer("LineString", "sezioni_asse", local_crs, [])
     add_rows(sec_axis, sec_axis_rows)
     style_line(sec_axis, "200,0,0", 0.2, dash=True)
-    sec_floor = mem_layer("LineString", "sezioni_pavimento", crs, [("sezione", "s")])
+    sec_floor = mem_layer("LineString", "sezioni_pavimento", local_crs, [("sezione", "s")])
     add_rows(sec_floor, [(QgsGeometry.fromPolylineXY([QgsPointXY(x, y) for x, y in sg]), [lab]) for sg, lab in sec_floor_rows])
     style_line(sec_floor, "150,90,20", 0.35)
-    sec_roof = mem_layer("LineString", "sezioni_volta", crs, [("sezione", "s")])
+    sec_roof = mem_layer("LineString", "sezioni_volta", local_crs, [("sezione", "s")])
     add_rows(sec_roof, [(QgsGeometry.fromPolylineXY([QgsPointXY(x, y) for x, y in sg]), [lab]) for sg, lab in sec_roof_rows])
     style_line(sec_roof, "0,110,160", 0.35)
 
@@ -250,10 +263,10 @@ def generate(params, progress=None):
                                zmin=float(z[m2].min()) + oy, zmax=float(z[m2].max()) + oy))
     _ps = np.concatenate([s_all[mslab]] + [e["s"] for e in extra_prof])
     _pz = np.concatenate([z[mslab]] + [e["z"] for e in extra_prof])
-    prof_bg = points_layer("profilo_proiezione", crs, s_all[::dec2], z[::dec2], "190,190,190", 0.12)
-    prof_pts = points_layer("profilo_sezione", crs, _ps, _pz, "30,30,30", 0.18)
+    prof_bg = points_layer("profilo_proiezione", local_crs, s_all[::dec2], z[::dec2], "190,190,190", 0.12)
+    prof_pts = points_layer("profilo_sezione", local_crs, _ps, _pz, "30,30,30", 0.18)
     prof_shape_g = occupancy_polygon(s_all[mslab], z[mslab], 0.1, min_count=1, smooth=0.1, min_area=0.0)
-    prof_shape = mem_layer("Polygon", "profilo_contorno", crs, [])
+    prof_shape = mem_layer("MultiPolygon", "profilo_contorno", local_crs, [])
     if prof_shape_g is not None:
         add_rows(prof_shape, [(prof_shape_g, [])])
     for e in extra_prof:
@@ -261,17 +274,17 @@ def generate(params, progress=None):
         if _g is not None:
             add_rows(prof_shape, [(_g, [])])
     style_fill(prof_shape, "225,215,195,255", "0,0,0", 0.25)
-    pfl, prf = envelope(s_all[mslab], z[mslab], 0.25, min_count=3, min_height=0.3)
+    samples = profile_samples(s_all, o_all, z, L, step=0.5, half_width=phw, thickness=0.30)
+    pfl, prf = profile_lines(samples, "z_floor"), profile_lines(samples, "z_roof")
     for e in extra_prof:
-        _f, _r = envelope(e["s"], e["z"], 0.25, min_count=3, min_height=0.3)
+        _f, _r = envelope(e["s"], e["z"], 0.25, min_count=3, min_height=0.3, max_gap_bins=1)
         pfl, prf = list(pfl) + list(_f), list(prf) + list(_r)
-    prof_floor = lines_layer("profilo_pavimento", crs, pfl, "pavimento")
+    prof_floor = lines_layer("profilo_pavimento", local_crs, pfl, "pavimento")
     style_line(prof_floor, "150,90,20", 0.35)
-    prof_roof = lines_layer("profilo_volta", crs, prf, "volta")
+    prof_roof = lines_layer("profilo_volta", local_crs, prf, "volta")
     style_line(prof_roof, "0,110,160", 0.35)
 
-    # dati del profilo campionati ogni 0,5 m (passo 3.1)
-    samples = profile_samples(s_all, o_all, z, L, step=0.5, half_width=0.75, thickness=0.30)
+    # stessi campioni usati per disegno e metriche (passo 3.1)
     prof_data = mem_layer("Point", "profilo_dati", crs, [("chainage", "d"), ("z_floor", "d"), ("z_roof", "d"), ("z_center", "d"),
                                                          ("width", "d"), ("height", "d"), ("n_points", "i")])
     rows = []
@@ -330,16 +343,20 @@ def generate(params, progress=None):
     ent_names = [str(f["station_id"]) for f in ent_list]
     ent_name = str(ent_f["station_id"])
     ent_s = float(ent_f["s_m"])
-    floors = [rr["z_floor"] for rr in samples if rr["z_floor"] is not None]
     ent_z = value_at(samples, ent_s, "z_floor")
     if prep.get("access_z") is not None:
         ent_z = float(prep["access_z"])
     elif ent_pos and ent_pos[0].get("z") is not None:
         ent_z = float(ent_pos[0]["z"])
+    # Do not substitute the median cloud height for an unobserved entrance floor.
+    ent_z = numeric(ent_z)
+    metrics = profile_metrics(samples, L, ent_z)
+    depth, rise = metrics["depth_observed_m"], metrics["rise_observed_m"]
     if ent_z is None:
-        ent_z = float(np.median(z))
-    depth = max(0.0, ent_z - min(floors)) if floors else 0.0
-    rise = max(0.0, max(floors) - ent_z) if floors else 0.0
+        step("Quota ingresso non determinata: quote relative e dislivelli dall'ingresso non disponibili.")
+    if not metrics["complete"]:
+        step("Profilo incompleto: %.1f%% di progressiva con coppie di quote valide; sviluppo 3D totale non determinato."
+             % (100 * metrics["coverage_fraction"]))
     # coordinate GPS dell'ingresso prese col telefono
     gps = params.get("entrance_latlon")
     gps_alt = params.get("entrance_alt")
@@ -382,7 +399,7 @@ def generate(params, progress=None):
     entrance = mem_layer("Point", "ingresso", crs, [("nome", "s"), ("stazione", "s"), ("quota", "d"), ("lat_las", "d"), ("lon_las", "d"), ("lat", "d"), ("lon", "d"),
                                                   ("est_gps", "d"), ("nord_gps", "d"), ("quota_gps", "d"), ("scarto_m", "d")])
     add_rows(entrance, [(QgsGeometry.fromPointXY(QgsPointXY(ent_pt)),
-                         ["Accesso" if ipogeo else "Ingresso", ent_name, round(ent_z, 2), round(las_ll[0], 7) if las_ll else None, round(las_ll[1], 7) if las_ll else None,
+                         ["Accesso" if ipogeo else "Ingresso", ent_name, (round(ent_z, 2) if ent_z is not None else None), round(las_ll[0], 7) if las_ll else None, round(las_ll[1], 7) if las_ll else None,
                           gps[0] if gps else None, gps[1] if gps else None,
                           round(gE, 3) if gE is not None else None, round(gN, 3) if gN is not None else None,
                           gps_alt, round(scarto, 2) if scarto is not None else None])])
@@ -495,12 +512,12 @@ def generate(params, progress=None):
     chg = {}
     for f in stations.getFeatures():
         zf = f["z_floor"]
-        chg[f.id()] = {i_q: (round(float(zf) - ent_z, 2) if zf is not None and str(zf) != "NULL" else None)}
+        chg[f.id()] = {i_q: (round(float(zf) - ent_z, 2) if ent_z is not None and numeric(zf) is not None else None)}
     stations.dataProvider().changeAttributeValues(chg)
     if gps_alt is not None:
-        stations.dataProvider().addAttributes([QgsField("quota_slm", QVariant.Double)])
+        stations.dataProvider().addAttributes([QgsField("quota_stimata_da_gps", QVariant.Double)])
         stations.updateFields()
-        i_s = stations.fields().indexOf("quota_slm")
+        i_s = stations.fields().indexOf("quota_stimata_da_gps")
         chg = {}
         for f in stations.getFeatures():
             qr = f["quota_rel"]
@@ -525,7 +542,9 @@ def generate(params, progress=None):
                 continue
             _used.append(s0)
             pp, _d = point_and_dir_at(V, s0)
-            _rows.append((QgsGeometry.fromPointXY(QgsPointXY(pp[0], pp[1])), [round(zf - ent_z, 2), round(zf, 2), "%+.2f" % (zf - ent_z)]))
+            rel = zf - ent_z if ent_z is not None else None
+            _rows.append((QgsGeometry.fromPointXY(QgsPointXY(pp[0], pp[1])),
+                          [round(rel, 2) if rel is not None else None, round(zf, 2), "%+.2f" % rel if rel is not None else "n.d."]))
         add_rows(spots, _rows)
         style_spot(spots)
         label(spots, "txt", 7, around=True, dist=0.6, color="#1030d0")
@@ -534,8 +553,8 @@ def generate(params, progress=None):
         context_l = points_layer("resto_rilievo", crs, cx_, cy_, "205,205,205", 0.10)
 
     zmax = float(z.max())
-    prof_st = mem_layer("LineString", "profilo_stazioni", crs, [("station_id", "s")])
-    prof_stl = mem_layer("Point", "profilo_stazioni_lab", crs, [("station_id", "s")])
+    prof_st = mem_layer("LineString", "profilo_stazioni", local_crs, [("station_id", "s")])
+    prof_stl = mem_layer("Point", "profilo_stazioni_lab", local_crs, [("station_id", "s")])
     r1, r2 = [], []
     for f in stations.getFeatures():
         s0 = f["s_m"]
@@ -544,7 +563,7 @@ def generate(params, progress=None):
     for sc in sections:
         r1.append((QgsGeometry.fromPolylineXY([QgsPointXY(sc["s"], zm - 0.3), QgsPointXY(sc["s"], zmax + 0.3)]), [sc["lab"]]))
     for e in extra_prof:
-        r2.append((QgsGeometry.fromPointXY(QgsPointXY(0.0, e["zmax"] + 1.0)), ["%s (sviluppo %.1f m)" % (e["lab"], e["L"])]))
+        r2.append((QgsGeometry.fromPointXY(QgsPointXY(0.0, e["zmax"] + 1.0)), ["%s (asse in pianta %.1f m)" % (e["lab"], e["L"])]))
     add_rows(prof_st, r1)
     add_rows(prof_stl, r2)
     style_line(prof_st, "200,0,0", 0.2, dash=True)
@@ -631,7 +650,7 @@ def generate(params, progress=None):
         "Localita': %s  -  Data rilievo: %s" % (params.get("location") or "-", params.get("survey_date") or "-"),
         "Rilevatori: %s" % (params.get("authors") or "-"),
         "Elaborazione grafica: %s" % (params.get("drafter") or "-"),
-        "Strumenti: %s  -  Grado: %s" % (params.get("instruments") or "Scansione LiDAR", params.get("grade") or "n.d."),
+        "Strumenti: %s  -  Grado UIS dichiarato: %s" % (params.get("instruments") or "Scansione LiDAR", grade_or_unknown(params.get("grade"))),
         "Dati: %s punti - %s" % ("{:,}".format(n_all).replace(",", "."), os.path.basename(las)),
         "Sistema di riferimento: %s %s" % (crs.authid(), crs.description()),
     ]
@@ -650,22 +669,31 @@ def generate(params, progress=None):
         info_lines.append("Ingresso: %s (WGS84, dal LAS)" % _fmt_ll(las_ll))
     elif gps:
         info_lines.append("Ingresso: %s (WGS84, GPS)" % _fmt_ll(gps))
-    _q = "Quota ingresso: %.1f m (rilievo)" % ent_z
-    if ipogeo:
-        _q = "Quota di accesso: %.2f m %s" % (ent_z, "s.l.m. (inserita)" if prep.get("quota_src") == "inserita" else "(quota del rilievo, non assoluta)")
-    elif prep.get("quota_src") == "inserita":
-        _q = "Quota ingresso: %.2f m s.l.m. (inserita)" % ent_z
+    _q = "Quota ingresso: %s" % ("%.1f m (rilievo)" % ent_z if ent_z is not None else "n.d.")
+    if ipogeo and ent_z is not None:
+        _q = "Quota di accesso: %.2f m %s" % (ent_z, "(inserita)" if prep.get("quota_src") == "inserita" else "(quota del rilievo)")
+    elif prep.get("quota_src") == "inserita" and ent_z is not None:
+        _q = "Quota ingresso: %.2f m (inserita)" % ent_z
     if gps_alt is not None:
-        _q += "  -  %.0f m s.l.m. (GPS)" % gps_alt
+        _q += " - %.0f m (GPS, riferimento non verificato)" % gps_alt
     if gps and las_ll:
         _q += "  -  scarto GPS %.1f m" % scarto
     for _nm, _zz in other_entr:
         _q += "  -  ingresso %s: %s m" % (_nm, ("%.1f" % _zz) if _zz is not None else "n.d.")
     info_lines.append(_q)
-    info_lines.append("Sviluppo: %.1f m  -  Profondita': -%.1f m  -  Risalita: +%.1f m" % (L, depth, rise))
-    info_lines.append("QGIS %s / SpeleoMap Generator 1.1 - %s" % (Qgis.version().split("-")[0], datetime.date.today().strftime("%d/%m/%Y")))
+    def _measure(v, fmt="%.1f"):
+        return "n.d." if v is None else fmt % v
+    info_lines.append("Asse in pianta: %.1f m; 3D stimato: %s m" %
+                      (L, _measure(metrics["floor_3d_estimate_m"])))
+    info_lines.append("Profondita' osservata: %s m; risalita: %s m" %
+                      (_measure(-depth if depth is not None else None), _measure(rise, "%+.1f")))
+    if not metrics["complete"]:
+        info_lines.append("Profilo parziale: %.0f%% di progressiva con quote valide." %
+                          (100 * metrics["coverage_fraction"]))
+    info_lines.append("QGIS %s / SpeleoMap Generator %s - %s" % (Qgis.version().split("-")[0], VERSION, datetime.date.today().strftime("%d/%m/%Y")))
     info = "\n".join(info_lines)
-    n_tav = 5 if (params.get("terrain") or {}).get("enable") else 4
+    table_count = table_page_count(len(station_positions))
+    n_tav = 3 + table_count + int(bool((params.get("terrain") or {}).get("enable")))
     meta = dict(group=params.get("group") or "Gruppo speleologico", logo=params.get("logo") or "",
                 oggetto=params.get("oggetto") or "Pianta - Profilo longitudinale - Sezioni")
     nord = "Nord di reticolo (%s)." % crs.authid()
@@ -697,10 +725,12 @@ def generate(params, progress=None):
         plan_note = "Contorno ricavato dalla nuvola di punti in proiezione orizzontale.\n" + "; ".join(prep["notes"]) + ". " + nord
     mp_plan, sc_plan = add_page(layout, 0, crs, plan_layers, ext_plan, None, name, "PIANTA", info,
                           plan_note,
-                          grid=True, north=True, meta=dict(meta, tav="1 di %d" % n_tav), legend=plan_leg)
+                          grid=show_grid, north=True, meta=dict(meta, tav="1 di %d" % n_tav), legend=plan_leg)
 
     # ---------------- DEM (scaricato una sola volta: serve al profilo e all'inquadramento)
-    tparams = params.get("terrain") or {}
+    tparams = terrain_policy(params.get("terrain"))
+    if tparams.get("enable") and not tparams["allow_online"]:
+        step("Terreno: modalita' locale; nessun servizio cartografico online autorizzato.")
     _dem_cache = {}
 
     def _get_dem():
@@ -715,8 +745,9 @@ def generate(params, progress=None):
             _ll = las_ll or gps
             _ita = bool(_ll and in_italy(_ll[0], _ll[1]))
             _lp = (tparams.get("lidar_path") or "").strip()
+            online = tparams["allow_online"]
             if dsrc == "auto":
-                dsrc = ("lidar" if _lp else "tinitaly") if _ita else "copernicus"
+                dsrc = "lidar" if _lp else (("tinitaly" if _ita else "copernicus") if online else "offline")
             if not dsrc:
                 return None, None
             _bb = QgsRectangle(outline.boundingBox())
@@ -740,11 +771,14 @@ def generate(params, progress=None):
                 if _loc:
                     dsrc = "locale"
                     step("DEM locale trovato: %s" % os.path.basename(_loc))
-            # LiDAR nazionale (MASE): quali tavole coprono l'area, scritto in un file accanto alle tavole
-            if _ita:
+            if dsrc == "offline":
+                _dem_cache["err"] = "Nessun GeoTIFF locale disponibile; servizi online non autorizzati."
+                return None, _dem_cache["err"]
+            # LiDAR nazionale: il quadro d'unione richiede autorizzazione esplicita.
+            if _ita and online and dsrc != "file" and dsrc != "locale":
                 try:
                     from .smg_terrain import lidar_index, lidar_report
-                    _tiles = lidar_index(dem_ext, crs)
+                    _tiles = lidar_index(dem_ext, crs, allow_online=online)
                     lidar_report(_tiles, os.path.join(out_dir, "%s_lidar_tavole.txt" % base), name)
                     _dem_cache["lidar_tiles"] = _tiles
                     if _tiles and dsrc != "lidar":
@@ -755,28 +789,28 @@ def generate(params, progress=None):
                 try:
                     from .smg_terrain import lidar_dem
                     _fill = None
-                    try:
-                        _fill, _r = tinitaly_dem(dem_ext, crs, os.path.join(out_dir, "%s_dem_tinitaly.tif" % base))
-                    except Exception:
-                        _fill = None
+                    if online and _ita:
+                        try:
+                            _fill, _r = tinitaly_dem(dem_ext, crs, os.path.join(out_dir, "%s_dem_tinitaly.tif" % base), allow_online=online)
+                        except Exception:
+                            _fill = None
                     dem_tif, (zmn, zmx), _cov = lidar_dem(_lp, dem_ext, crs, dem_tif, res=1.0, fill=_fill)
                     _dem_cache["lidar_cover"] = _cov
                     step("DTM LiDAR 1 m: copre il %.0f%% dell'area%s" % (_cov * 100, ", il resto da TINITALY" if _cov < 0.999 and _fill else ""))
                 except Exception as _e:
-                    step("LiDAR non usato (%s): uso TINITALY" % _e)
-                    dsrc = "tinitaly"
+                    raise RuntimeError("LiDAR locale non utilizzato: %s" % _e) from _e
             if dsrc == "locale":
                 dem_tif, (zmn, zmx) = file_dem(_loc, dem_ext, crs, dem_tif)
             if dsrc == "file":
                 dem_tif, (zmn, zmx) = file_dem(tparams.get("dem_file") or "", dem_ext, crs, dem_tif)
             elif dsrc == "tinitaly":
                 try:
-                    dem_tif, (zmn, zmx) = tinitaly_dem(dem_ext, crs, dem_tif)
+                    dem_tif, (zmn, zmx) = tinitaly_dem(dem_ext, crs, dem_tif, allow_online=online)
                 except Exception as _e:
                     step("TINITALY non disponibile (%s): uso Copernicus" % _e)
                     dsrc = "copernicus"
             if dsrc == "copernicus":
-                dem_tif, (zmn, zmx) = copernicus_dem(dem_ext, crs, dem_tif)
+                dem_tif, (zmn, zmx) = copernicus_dem(dem_ext, crs, dem_tif, allow_online=online)
             _dem_cache["res"] = (dsrc, dem_tif, zmn, zmx)
         except Exception as e:
             _dem_cache["err"] = str(e)
@@ -819,12 +853,12 @@ def generate(params, progress=None):
                             vv.append(v)
                     return (vv[0] * (1 - tx) + vv[1] * tx) * (1 - ty) + (vv[2] * (1 - tx) + vv[3] * tx) * ty
                 _ze = _zdem(ent_pt.x(), ent_pt.y())
-                _align = bool(tparams.get("align", True)) and _ze is not None
+                _align = bool(tparams.get("align", True)) and _ze is not None and ent_z is not None
+                if bool(tparams.get("align", True)) and not _align:
+                    step("DEM non allineato: quota ingresso o DEM all'ingresso non disponibile.")
                 t_off = (ent_z - _ze) if _align else 0.0
                 tpts = []
-                nst = max(2, int(math.ceil(L / 0.5)) + 1)
-                for k in range(nst):
-                    s_k = min(L, k * 0.5)
+                for s_k in chainages(L, 0.5):
                     pk, _d = point_and_dir_at(V, s_k)
                     zd = _zdem(pk[0], pk[1])
                     if zd is None:
@@ -834,7 +868,7 @@ def generate(params, progress=None):
                     terr_rows.append((s_k, pk[0], pk[1], zd, zt, zr, (zt - zr) if zr is not None else None))
                     tpts.append(QgsPointXY(s_k, zt))
                 if len(tpts) > 1:
-                    prof_terr = mem_layer("LineString", "profilo_terreno", crs, [("fonte", "s"), ("correzione_m", "d")])
+                    prof_terr = mem_layer("LineString", "profilo_terreno", local_crs, [("fonte", "s"), ("correzione_m", "d")])
                     add_rows(prof_terr, [(QgsGeometry.fromPolylineXY(tpts), [_dsrc, round(t_off, 2)])])
                     style_line(prof_terr, "40,120,30", 0.5)
                     prof_terr = persist_layers(gpkg, [(prof_terr, "profilo_terreno")])[0]
@@ -870,7 +904,7 @@ def generate(params, progress=None):
                 step("Linea del terreno non disegnata (%s)" % e)
                 prof_terr = None
 
-    prof_layers = [prof_stl, prof_st, prof_pts, prof_shape, prof_bg]
+    prof_layers = [prof_stl, prof_st, prof_floor, prof_roof, prof_pts, prof_shape, prof_bg]
     ext_prof = QgsRectangle(0, zm - 0.5, L, zmax + 1.5)
     for e in extra_prof:
         ext_prof.combineExtentWith(QgsRectangle(0, e["zmin"] - 0.5, e["L"], e["zmax"] + 1.5))
@@ -878,10 +912,10 @@ def generate(params, progress=None):
         prof_layers.insert(2, prof_terr)
         _te = prof_terr.extent()
         ext_prof.combineExtentWith(QgsRectangle(0, _te.yMinimum() - 0.5, L, _te.yMaximum() + 1.0))
-    mp_prof, sc_prof = add_page(layout, 1, crs, prof_layers, ext_prof, None, name, "PROFILO LONGITUDINALE", info,
+    mp_prof, sc_prof = add_page(layout, 1, local_crs, prof_layers, ext_prof, None, name, "PROFILO LONGITUDINALE", info,
                           "Ascisse: progressiva lungo l'asse (m). Ordinate: quota (m).\n"
                           "Scala orizzontale = scala verticale." + (("\n" + terr_note) if terr_note else ""),
-                          grid=True, north=False, meta=dict(meta, tav="2 di %d" % n_tav),
+                          grid=show_grid, north=False, meta=dict(meta, tav="2 di %d" % n_tav),
                           legend=[(prof_shape, "Sezione lungo l'asse (fascia +/-%.2f m)" % phw),
                                   (prof_bg, "Proiezione dell'intera cavita'"), (prof_st, "Stazioni e sezioni")] +
                                  ([(prof_terr, "Superficie del terreno (DEM)")] if prof_terr is not None else []))
@@ -889,7 +923,7 @@ def generate(params, progress=None):
     sec_layers = [sec_labels, sec_axis, sec_points, sec_shape]
     ext_sec = QgsRectangle(sec_points.extent())
     ext_sec.combineExtentWith(sec_labels.extent())
-    mp_sec, sc_sec = add_page(layout, 2, crs, sec_layers, ext_sec, None, name, "SEZIONI TRASVERSALI", info,
+    mp_sec, sc_sec = add_page(layout, 2, local_crs, sec_layers, ext_sec, None, name, "SEZIONI TRASVERSALI", info,
                          ("Viste con l'estremo A della traccia a sinistra e A' a destra.\n"
                           "Fascia +/-%.2f m, sezioni sulle tracce disegnate (asse rosso = incrocio con l'asse della grotta)." % th
                           if user_sec else "Viste nel verso della progressiva (da S0 verso la fine).\n"
@@ -907,65 +941,66 @@ def generate(params, progress=None):
     to_ll = QgsCoordinateTransform(crs, QgsCoordinateReferenceSystem("EPSG:4326"), QgsProject.instance())
     stl = sorted(stations.getFeatures(), key=lambda f: f["s_m"])
 
-    def _num(v):
-        return None if v is None or str(v) == "NULL" else float(v)
-    shots, tot_len, tot_h = [], 0.0, 0.0
-    for a, b in zip(stl[:-1], stl[1:]):
+    _num = numeric
+    cave_st = []
+    for f in stl:
+        p = f.geometry().asPoint()
+        s0 = _num(f["s_m"])
+        zf, zr = _num(f["z_floor"]), _num(f["z_roof"])
+        lr = (value_at(samples, s0, "left"), value_at(samples, s0, "right"),
+              (zr - zf) if zf is not None and zr is not None else None,
+              0.0 if zf is not None else None)
+        cave_st.append(dict(id=str(f["station_id"]), e=p.x(), n=p.y(), z=zf, lrud=lr))
+
+    shots = build_shots(cave_st)
+    totals = shot_totals(shots)
+    for r, a, b in zip(shots, stl[:-1], stl[1:]):
         pa, pb = a.geometry().asPoint(), b.geometry().asPoint()
-        dh = da.measureLine(QgsPointXY(pa), QgsPointXY(pb))
-        az = (math.degrees(da.bearing(QgsPointXY(pa), QgsPointXY(pb))) + 360.0) % 360.0
-        za, zb = _num(a["z_floor"]), _num(b["z_floor"])
-        if za is not None and zb is not None:
-            dz = zb - za
-            ln = math.hypot(dh, dz)
-            inc = math.degrees(math.atan2(dz, dh))
-        else:
-            dz, ln, inc = None, dh, None
-        note = "INGRESSO" if (str(a["station_id"]) in ent_names or str(b["station_id"]) in ent_names) else ""
-        if za is None or zb is None:
+        r["az_geo"] = (math.degrees(da.bearing(QgsPointXY(pa), QgsPointXY(pb))) + 360.0) % 360.0 if r["az"] is not None else None
+        note = "INGRESSO" if r["frm"] in ent_names or r["to"] in ent_names else ""
+        if r["tape"] is None:
             note = (note + " quota n.d.").strip()
-        shots.append(dict(da_st=str(a["station_id"]), a_st=str(b["station_id"]), az=az, ln=ln, dh=dh, inc=inc, dz=dz, note=note))
-        tot_len += ln
-        tot_h += dh
+        r["note"] = note
 
     def _f(v, fmt):
         return "-" if v is None else (fmt % v).replace(".", ",")
-    rows = [["%s - %s" % (r["da_st"], r["a_st"]), _f(r["az"], "%.1f"), _f(r["ln"], "%.2f"), _f(r["inc"], "%+.1f"),
+    def _csvf(v, fmt):
+        return "" if v is None else _f(v, fmt)
+    rows = [["%s - %s" % (r["frm"], r["to"]), _f(r["az"], "%.1f"), _f(r["tape"], "%.2f"), _f(r["clino"], "%+.1f"),
              _f(r["dz"], "%+.2f"), r["note"]] for r in shots]
-    zf0, zf1 = _num(stl[0]["z_floor"]), _num(stl[-1]["z_floor"])
-    rows.append(["Totale", "", _f(tot_len, "%.2f"), "", _f((zf1 - zf0) if (zf0 is not None and zf1 is not None) else None, "%+.2f"),
-                 "planimetrico %s m" % _f(tot_h, "%.2f")])
-    add_table_page(layout, 3, name, "TABELLA POLIGONALE", info,
-                   "Tratte rettilinee tra stazioni consecutive dell'asse (ogni %.1f m di progressiva).\n"
-                   "Azimut riferito al nord geografico (ellissoide WGS84), in gradi da 0 a 360.\n"
-                   "Lunghezza inclinata tra le quote del pavimento delle stazioni; pendenza in gradi, positiva in salita.\n"
-                   "Somma delle tratte %s m; sviluppo misurato lungo l'asse %s m." % (st_step, _f(tot_len, "%.1f"), _f(L, "%.1f")),
-                   dict(meta, tav="4 di %d" % n_tav),
-                   ["Tratta", "Azimut (°)", "Lunghezza (m)", "Pendenza (°)", "Dislivello (m)", "Note"], rows,
-                   [26, 24, 26, 26, 26, 50], bold_last=True)
+    zf0, zf1 = cave_st[0]["z"], cave_st[-1]["z"]
+    rows.append(["Totale", "", _f(totals["chord_3d_m"], "%.2f"), "", _f((zf1 - zf0) if zf0 is not None and zf1 is not None else None, "%+.2f"),
+                 "corde 2D %s m" % _f(totals["plan_chord_m"], "%.2f")])
+    for i, batch in enumerate(table_batches(rows)):
+        add_table_page(layout, 3 + i, name, "TABELLA POLIGONALE DERIVATA", info,
+                       "Tratte rettilinee tra stazioni (passo %.1f m, fine inclusa).\n"
+                       "Azimut di reticolo; distanze in metri di reticolo, inclinate tra quote del pavimento.\n"
+                       "Corde 3D: %s m; asse in pianta: %.1f m. Quote mancanti: n.d." % (st_step, _f(totals["chord_3d_m"], "%.1f"), L),
+                       dict(meta, tav="%d di %d" % (4 + i, n_tav)),
+                       ["Tratta", "Azimut ret. (°)", "Lunghezza (m)", "Pendenza (°)", "Dislivello (m)", "Note"], batch,
+                       [26, 24, 26, 26, 26, 50], bold_last=(i == table_count - 1))
 
-    # CSV della poligonale e delle stazioni
+    # CSV della poligonale e delle stazioni: celle vuote quando non determinate.
     import csv
     with open(os.path.join(out_dir, "%s_poligonale.csv" % base), "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh, delimiter=";")
-        w.writerow(["da", "a", "azimut_geografico", "lunghezza_m", "pendenza_gradi", "dislivello_m", "distanza_orizzontale_m", "note"])
+        w.writerow(["da", "a", "azimut_geografico", "lunghezza_m", "pendenza_gradi", "dislivello_m", "distanza_orizzontale_m", "note", "azimut_reticolo"])
         for r in shots:
-            w.writerow([r["da_st"], r["a_st"], _f(r["az"], "%.1f"), _f(r["ln"], "%.2f"), _f(r["inc"], "%.1f"),
-                        _f(r["dz"], "%.2f"), _f(r["dh"], "%.2f"), r["note"]])
+            w.writerow([r["frm"], r["to"], _csvf(r["az_geo"], "%.1f"), _csvf(r["tape"], "%.2f"), _csvf(r["clino"], "%.1f"),
+                        _csvf(r["dz"], "%.2f"), _csvf(r["dh"], "%.2f"), r["note"], _csvf(r["az"], "%.1f")])
     with open(os.path.join(out_dir, "%s_stazioni.csv" % base), "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh, delimiter=";")
-        w.writerow(["stazione", "progressiva_m", "est", "nord", "lat", "lon", "quota_pavimento", "quota_rel_ingresso", "quota_slm"])
+        w.writerow(["stazione", "progressiva_m", "est", "nord", "lat", "lon", "quota_pavimento", "quota_rel_ingresso", "quota_stimata_da_gps"])
         for f in stl:
             p = f.geometry().asPoint()
             g = to_ll.transform(QgsPointXY(p))
-            qs = f["quota_slm"] if stations.fields().indexOf("quota_slm") >= 0 else None
-            w.writerow([f["station_id"], _f(_num(f["s_m"]), "%.2f"), _f(p.x(), "%.3f"), _f(p.y(), "%.3f"), _f(g.y(), "%.7f"), _f(g.x(), "%.7f"),
-                        _f(_num(f["z_floor"]), "%.2f"), _f(_num(f["quota_rel"]), "%.2f"), _f(_num(qs), "%.2f")])
-
+            qs = f["quota_stimata_da_gps"] if stations.fields().indexOf("quota_stimata_da_gps") >= 0 else None
+            w.writerow([f["station_id"], _csvf(_num(f["s_m"]), "%.6f"), _csvf(p.x(), "%.3f"), _csvf(p.y(), "%.3f"), _csvf(g.y(), "%.7f"), _csvf(g.x(), "%.7f"),
+                        _csvf(_num(f["z_floor"]), "%.2f"), _csvf(_num(f["quota_rel"]), "%.2f"), _csvf(_num(qs), "%.2f")])
 
     # ---------------- CONTESTO TERRENO: tavola di inquadramento (Fase 6)
     terrain_info = {}
-    tparams = params.get("terrain") or {}
+    tparams = terrain_policy(params.get("terrain"))
     if tparams.get("enable"):
         step("Contesto terreno (basemap, DEM, ombreggiatura, curve)...")
         from .smg_terrain import (basemap_layer, copernicus_dem, hillshade, contour_interval, contours, style_contours,
@@ -1050,7 +1085,7 @@ def generate(params, progress=None):
         except Exception as _e:
             step("Inquadramento: simbolo ingressi non spostato (%s)" % _e)
             entrance_t = entrance
-        bm, bcred = basemap_layer(tparams.get("basemap") or "")
+        bm, bcred = basemap_layer(tparams.get("basemap") or "", allow_online=tparams["allow_online"])
         if bm is not None:
             credits.append(bcred)
         cat_l = cat_leg = None
@@ -1064,7 +1099,7 @@ def generate(params, progress=None):
                 _hw, _hh = _fw * _sc / 2000.0 * 1.05, _fh * _sc / 2000.0 * 1.05
                 _cext = QgsRectangle(_c.x() - _hw, _c.y() - _hh, _c.x() + _hw, _c.y() + _hh)
                 step("Particelle catastali (Agenzia delle Entrate)...")
-                cat_l = catasto_it_raster(_cext, crs, os.path.join(out_dir, "%s_catasto.tif" % base))
+                cat_l = catasto_it_raster(_cext, crs, os.path.join(out_dir, "%s_catasto.tif" % base), allow_online=tparams["allow_online"])
             except Exception as _e:
                 step("Particelle catastali non disponibili (%s)" % _e)
                 cat_l = None
@@ -1079,44 +1114,33 @@ def generate(params, progress=None):
                 proj.addMapLayer(l, False)
                 g_terr.addLayer(l)
         g_terr.setItemVisibilityChecked(False)
-        add_page(layout, 4, crs, t_layers, bb, None, name, "INQUADRAMENTO", info,
+        add_page(layout, 3 + table_count, crs, t_layers, bb, None, name, "INQUADRAMENTO", info,
                  "Inquadramento della grotta sul terreno (margine %d m).\n" % tbuf + "\n".join(credits),
-                 grid=True, north=True, meta=dict(meta, tav="5 di %d" % n_tav), legend=t_leg)
+                 grid=show_grid, north=True, meta=dict(meta, tav="%d di %d" % (n_tav, n_tav)), legend=t_leg)
 
     # ---------------- 3D (Fase 5): asse e stazioni con la quota, per la vista 3D di QGIS e il visualizzatore HTML
     axis3d, st3d = [], []
     try:
         # quota dell'asse (centro galleria) e quota di "cammino" (pavimento + 1,6 m, sotto la volta),
         # levigate con una mediana su 3 m per togliere i picchi dove la volta non e' stata rilevata
-        def _fill(vals):
-            out, last = [], None
-            for v in vals:
-                last = v if v is not None else last
-                out.append(last)
-            first = next((v for v in out if v is not None), None)
-            return [v if v is not None else first for v in out]
-
         def _med(vals, k=3):
-            return [float(np.median([v for v in vals[max(0, i - k):i + k + 1] if v is not None])) for i in range(len(vals))]
-        _zf = _fill([rr.get("z_floor") for rr in samples])
-        _zr = [rr.get("z_roof") for rr in samples]
-        _zc = _fill([rr.get("z_center") if rr.get("z_center") is not None else
-                     ((rr["z_floor"] + rr["z_roof"]) / 2.0 if rr.get("z_floor") is not None and rr.get("z_roof") is not None else None)
-                     for rr in samples])
-        if _zf and _zf[0] is not None and _zc[0] is not None:
-            _zc, _zf = _med(_zc), _med(_zf)
-            _zrm = _med([v for v in _zr]) if any(v is not None for v in _zr) else [None] * len(_zr)
+            return [float(np.median(vals[max(0, i-k):i+k+1])) for i in range(len(vals))]
+        floor = [rr.get("z_floor") for rr in samples]
+        roof = [rr.get("z_roof") for rr in samples]
+        center = [rr.get("z_center") for rr in samples]
+        if all(v is not None for v in floor + roof + center):
+            _zc, _zf, _zrm = _med(center), _med(floor), _med(roof)
             for i, rr in enumerate(samples):
                 ze = _zf[i] + 1.6
-                if _zrm[i] is not None and _zrm[i] - _zf[i] > 0.5:
+                if _zrm[i] - _zf[i] > 0.5:
                     ze = min(ze, _zrm[i] - 0.25)
                 pk, _d = point_and_dir_at(V, rr["chainage"])
                 axis3d.append((float(rr["chainage"]), float(pk[0]), float(pk[1]), float(_zc[i]), float(ze)))
+        else:
+            step("Asse 3D/visita non creati: pavimento o volta non determinati in tutto il profilo.")
         for f in st_feats:
             _sm = float(f["s_m"])
             _zf = value_at(samples, _sm, "z_floor")
-            if _zf is None and axis3d:
-                _zf = min(axis3d, key=lambda a: abs(a[0] - _sm))[3]
             _pt = f.geometry().asPoint()
             if _zf is not None:
                 st3d.append((str(f["station_id"]), _sm, _pt.x(), _pt.y(), float(_zf)))
@@ -1135,19 +1159,18 @@ def generate(params, progress=None):
 
     # ---------------- EXPORT SPELEOLOGICO: Survex e Compass (Fase 4)
     step("Export Survex e Compass...")
-    cave_st = []
-    for f in stl:
-        p = f.geometry().asPoint()
-        s0 = _num(f["s_m"])
-        lr = (value_at(samples, s0, "left"), value_at(samples, s0, "right"), None, 0.0)
-        zf, zr = _num(f["z_floor"]), _num(f["z_roof"])
-        if zf is not None and zr is not None:
-            lr = (lr[0], lr[1], round(zr - zf, 2), 0.0)
-        cave_st.append(dict(id=str(f["station_id"]), e=p.x(), n=p.y(), z=zf, lrud=lr))
     cave_meta = dict(crs=crs.authid(), date=params.get("survey_date"), team=params.get("authors"), entrances=ent_names,
                      grade=params.get("grade"), instruments=params.get("instruments"))
-    svx_path = write_svx(os.path.join(out_dir, "%s.svx" % base), name, cave_st, ent_name, cave_meta)
-    dat_path = write_compass_dat(os.path.join(out_dir, "%s.dat" % base), name, cave_st, cave_meta)
+    svx_path = dat_path = None
+    cave_export_note = None
+    try:
+        if not metrics["complete"]:
+            raise ValueError("Profilo incompleto: poligonale 3D non esportabile.")
+        svx_path = write_svx(os.path.join(out_dir, "%s.svx" % base), name, cave_st, ent_name, cave_meta)
+        dat_path = write_compass_dat(os.path.join(out_dir, "%s.dat" % base), name, cave_st, cave_meta)
+    except ValueError as exc:
+        cave_export_note = str(exc) + " Eventuali file precedenti non sono stati aggiornati."
+        step(cave_export_note)
 
     # ---------------- EXPORT
     step("Esportazione PDF e DXF...")
@@ -1156,6 +1179,7 @@ def generate(params, progress=None):
     st = QgsLayoutExporter.PdfExportSettings()
     st.dpi = 300
     st.rasterizeWholeImage = False
+    st.textRenderFormat = Qgis.TextRenderFormat.AlwaysText
     res = exp.exportToPdf(pdf, st)
     if res != QgsLayoutExporter.Success:
         raise RuntimeError("Esportazione PDF fallita (codice %s)" % res)
@@ -1172,23 +1196,31 @@ def generate(params, progress=None):
                                    ("SP_PLAN_SECTIONS", traces, None, 0, False, False),
                                    ("SP_PLAN_SECTION_LABELS", tr_lab, "txt", 2.5, True, True)] +
                                   ([("SP_PLAN_SPOT_HEIGHTS", spots, "txt", 1.8, False, False, "SP_PLAN_SPOT_LABELS")] if spots is not None else []),
-              frame=dict(prefix="SP_PLAN", ext=mp_plan.extent(), iv=nice_round(max(mp_plan.extent().width(), mp_plan.extent().height()) / 8.0, [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500]), grid=True))
+              frame=dxf_frame(mp_plan, "SP_PLAN"))
     write_dxf(dxf_prof, sc_prof, [("SP_LONG_OUTLINE", prof_shape, None, 0, False, False),
                                    ("SP_LONG_FLOOR", prof_floor, None, 0, False, False),
                                    ("SP_LONG_ROOF", prof_roof, None, 0, False, False)] +
                                   ([("SP_LONG_TERRAIN", prof_terr, None, 0, False, False)] if prof_terr is not None else []) + [
                                    ("SP_LONG_STATIONS", prof_st, None, 0, False, False),
                                    ("SP_LONG_LABELS", prof_stl, "station_id", 1.8, True, True)],
-              frame=dict(prefix="SP_LONG", ext=mp_prof.extent(), iv=nice_round(max(mp_prof.extent().width(), mp_prof.extent().height()) / 8.0, [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500]), grid=True))
+              frame=dxf_frame(mp_prof, "SP_LONG"))
     write_dxf(dxf_sec, sc_sec, [("SP_SEC_OUTLINE", sec_shape, None, 0, False, False),
                                  ("SP_SEC_FLOOR", sec_floor, None, 0, False, False),
                                  ("SP_SEC_ROOF", sec_roof, None, 0, False, False),
                                  ("SP_SEC_AXIS", sec_axis, None, 0, False, False),
                                  ("SP_SEC_LABELS", sec_labels, "txt", 2.5, True, True)],
-              frame=dict(prefix="SP_SEC", ext=mp_sec.extent(), iv=nice_round(max(mp_sec.extent().width(), mp_sec.extent().height()) / 8.0, [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500]), grid=False))
+              frame=dxf_frame(mp_sec, "SP_SEC"))
 
 
     write_profile_csv(os.path.join(out_dir, "%s_profilo_dati.csv" % base), samples)
+    import json
+    metric_path = os.path.join(out_dir, "%s_misure.json" % base)
+    with open(metric_path, "w", encoding="utf-8") as fh:
+        json.dump(dict(metrics, crs=crs.authid(), station_chords=totals, station_count=len(stl),
+                       profile_step_m=0.5, profile_half_width_m=phw, profile_slice_thickness_m=0.30,
+                       method="stima dal pavimento campionato lungo asse planimetrico; non sviluppo complessivo della grotta",
+                       cave_export_note=cave_export_note),
+                  fh, ensure_ascii=False, indent=2, allow_nan=False)
     if terr_rows:
         with open(os.path.join(out_dir, "%s_terreno_profilo.csv" % base), "w", encoding="utf-8", newline="") as _fh:
             _fh.write("progressiva_m;x;y;z_dem;z_terreno;z_volta;roccia_sopra_volta_m\n")
@@ -1211,7 +1243,7 @@ def generate(params, progress=None):
         step("Progetto QGIS esportabile...")
         try:
             from .smg_qgz import export_project
-            qgz = export_project(out_dir, base, name, crs, groups=[gname], layouts=[lname], progress=step)
+            qgz = export_project(out_dir, base, name, crs, groups=[gname], layouts=[lname], progress=step, allow_online=tparams["allow_online"])
         except Exception as e:
             step("Progetto QGIS non creato (%s)" % e)
     # parametri essenziali accanto alle tavole: servono al rilievo d'insieme per ritrovare il LAS della parte
@@ -1219,12 +1251,13 @@ def generate(params, progress=None):
         import json
         with open(os.path.join(out_dir, "%s_parametri.json" % base), "w", encoding="utf-8") as fh:
             json.dump(dict(las_path=las, cave_name=name, group=gname, crs=crs.authid(),
-                           survey_type=prep["kind"], date=datetime.date.today().isoformat()), fh, ensure_ascii=False, indent=1)
+                           survey_type=prep["kind"], date=datetime.date.today().isoformat(), grid=show_grid,
+                           crs_confirmed=True, crs_metadata_notes=crs_notes), fh, ensure_ascii=False, indent=1)
     except Exception:
         pass
     step("Fatto.")
     return dict(pdf=pdf, dxf=[dxf_plan, dxf_prof, dxf_sec], gpkg=gpkg, layout=lname,
-                n_points=n_all, length=L, svx=svx_path, dat=dat_path, terrain=terrain_info, entrance=ent_name, entrance_z=round(ent_z, 2), entrance_latlon_las=las_ll, gps_scarto=(round(scarto, 2) if scarto is not None else None), depth=round(depth, 2), rise=round(rise, 2), sections=len(sections), scales=(sc_plan, sc_prof, sc_sec), viewer3d=viewer3d, qgz=qgz,
+                n_points=n_all, length=L, svx=svx_path, dat=dat_path, terrain=terrain_info, entrance=ent_name, entrance_z=(round(ent_z, 2) if ent_z is not None else None), entrance_latlon_las=las_ll, gps_scarto=(round(scarto, 2) if scarto is not None else None), depth=(round(depth, 2) if depth is not None else None), rise=(round(rise, 2) if rise is not None else None), metrics=metrics, metric_file=metric_path, cave_export_note=cave_export_note, sections=len(sections), pages=layout.pageCollection().pageCount(), scales=(sc_plan, sc_prof, sc_sec), viewer3d=viewer3d, qgz=qgz,
                 survey_type=prep["kind"], access_xy=((round(ent_pt.x(), 3), round(ent_pt.y(), 3)) if prep.get("access") else None),
                 access_src=prep.get("access_src"), threshold_raw=prep.get("threshold_raw"),
                 shift=dict(dx=prep["shift"].dx, dy=prep["shift"].dy, rot=prep["shift"].rot, dz=prep["shift"].dz),

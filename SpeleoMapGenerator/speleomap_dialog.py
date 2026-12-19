@@ -9,13 +9,14 @@ from qgis.core import QgsProject, QgsPointCloudLayer, QgsVectorLayer, QgsWkbType
 from qgis.gui import QgsProjectionSelectionWidget
 
 from .speleomap_engine import generate
+from .smg_version import VERSION
 
 
 class SpeleoMapDialog(QDialog):
     def __init__(self, iface):
         super().__init__(iface.mainWindow())
         self.iface = iface
-        self.setWindowTitle("SpeleoMap Generator 1.1 - pianta, profilo, sezioni da LAS")
+        self.setWindowTitle("SpeleoMap Generator %s - pianta, profilo, sezioni da LAS" % VERSION)
         self.resize(660, 520)
         lay = QVBoxLayout(self)
         # tre schede: Rilievo, Cartiglio e gruppo, Parametri
@@ -39,10 +40,12 @@ class SpeleoMapDialog(QDialog):
         form.addRow("File LAS", h)
 
         self.crs = QgsProjectionSelectionWidget()
-        self.crs.setCrs(QgsCoordinateReferenceSystem("EPSG:32633"))
+        self.crs.setCrs(QgsCoordinateReferenceSystem())
+        self._crs_path = None
         form.addRow("Sistema di riferimento", self.crs)
         self.crs_hint = QLabel("")
         self.crs_hint.setStyleSheet("color:#555")
+        self.crs_hint.setWordWrap(True)
         form.addRow("", self.crs_hint)
         self.las.editingFinished.connect(lambda: self.set_las(self.las.text().strip()) if os.path.exists(self.las.text().strip()) else None)
 
@@ -72,13 +75,13 @@ class SpeleoMapDialog(QDialog):
         self.grade = QComboBox()
         self.grade.setEditable(True)
         self._grades = [
-            ("UISv1 X-4-E", "Scansione LiDAR (es. iPhone/Scaniverse): grado X, dettagli in scala, dati elettronici"),
-            ("UISv1 5-4-E", "DistoX calibrato + TopoDroid, disegno in scala, dati scaricati elettronicamente"),
-            ("UISv1 5-4-BE", "Come sopra, con anelli chiusi e compensati"),
-            ("UISv1 6-4-BCE", "Strumenti calibrati su treppiede, anelli chiusi, strumenti controllati"),
-            ("UISv1 4-3-A", "Bussola, clinometro e cordella; schizzi in grotta non in scala"),
-            ("UISv1 2-2-A", "Schizzo con stime, senza strumenti"),
             ("n.d.", "Grado non dichiarato"),
+            ("UISv1 X-4-E", "Grado X: verificare i criteri UIS e documentare l'accuratezza; non automatico per LiDAR"),
+            ("UISv1 5-4-E", "Codice dichiarato dal rilevatore; verificare tutti i requisiti UIS"),
+            ("UISv1 5-4-BE", "Codice dichiarato dal rilevatore; verificare tutti i requisiti UIS"),
+            ("UISv1 6-4-BCE", "Codice dichiarato dal rilevatore; verificare tutti i requisiti UIS"),
+            ("UISv1 4-3-A", "Codice dichiarato dal rilevatore; verificare tutti i requisiti UIS"),
+            ("UISv1 2-2-A", "Codice dichiarato dal rilevatore; verificare tutti i requisiti UIS"),
         ]
         for code, desc in self._grades:
             self.grade.addItem(code)
@@ -86,9 +89,9 @@ class SpeleoMapDialog(QDialog):
         self.grade_info.setWordWrap(True)
         self.grade_info.setStyleSheet("color: gray; font-size: 11px;")
         self.grade.currentTextChanged.connect(self._grade_changed)
-        self.grade.setCurrentText(st.value(self._sk + "grade", "") or "UISv1 X-4-E")
+        self.grade.setCurrentText("n.d.")
         self._grade_changed(self.grade.currentText())
-        form.addRow("Grado del rilievo (UIS)", self.grade)
+        form.addRow("Grado UIS dichiarato dal rilevatore", self.grade)
         form.addRow("", self.grade_info)
         self.oggetto = QLineEdit(st.value(self._sk + "oggetto", "Pianta - Profilo longitudinale - Sezioni"))
         form.addRow("Oggetto", self.oggetto)
@@ -120,6 +123,9 @@ class SpeleoMapDialog(QDialog):
         self.sec = spin(5.0, 0.5, 100, 1, " m"); form.addRow("Passo sezioni trasversali", self.sec)
         self.th = spin(0.10, 0.02, 1.0, 2, " m"); form.addRow("Spessore fascia sezione (+/-)", self.th)
         self.ph = spin(0.30, 0.05, 3.0, 2, " m"); form.addRow("Fascia profilo longitudinale (+/-)", self.ph)
+        self.c_grid = QCheckBox("Griglia metrica in pianta, profilo e inquadramento (PDF/DXF)")
+        self.c_grid.setChecked(st.value(self._sk + "grid", "true") == "true")
+        form.addRow(self.c_grid)
         self.v3d = QCheckBox("Visualizzatore 3D (file HTML con percorso lungo l'asse)")
         self.v3d.setChecked(QgsSettings().value(self._sk + "viewer3d", "true") == "true")
         form.addRow(self.v3d)
@@ -179,6 +185,11 @@ class SpeleoMapDialog(QDialog):
         self.t_on = QCheckBox("Aggiungi la tavola di inquadramento (5a tavola)")
         self.t_on.setChecked(stt.value(self._sk + "terrain_on", "false") == "true")
         f_terr.addRow(self.t_on)
+        self.c_online = QCheckBox("Consenti servizi cartografici online per questa elaborazione")
+        self.c_online.setChecked(False)
+        self.c_online.setToolTip("I servizi esterni ricevono l'area geografica richiesta (coordinate/estensione e indirizzo IP). Senza consenso si usano solo DEM locali. Le basemap online possono restare nel QGZ.")
+        f_terr.addRow(self.c_online)
+        f_terr.addRow(self._hint("Senza consenso: solo dati locali, senza basemap o catasto online. I servizi ricevono l'area richiesta e l'IP."))
         self.t_base = QComboBox()
         for key, lab in (("esri", "Esri World Imagery (ortofoto mondiale)"), ("osm", "OpenStreetMap"), ("", "Nessuna basemap")):
             self.t_base.addItem(lab, key)
@@ -224,7 +235,7 @@ class SpeleoMapDialog(QDialog):
         self.t_buf = QDoubleSpinBox(); self.t_buf.setRange(20, 5000); self.t_buf.setDecimals(0); self.t_buf.setSuffix(" m")
         self.t_buf.setValue(float(stt.value(self._sk + "terrain_buf", 150)))
         f_terr.addRow("Margine attorno alla grotta", self.t_buf)
-        note = QLabel("Serve la connessione a Internet. TINITALY (INGV, 10 m) copre solo l'Italia; Copernicus (30 m) e' un "
+        note = QLabel("La connessione a Internet serve solo per i servizi online autorizzati. TINITALY (INGV, 10 m) copre solo l'Italia; Copernicus (30 m) e' un "
                       "modello di superficie (alberi ed edifici compresi): va bene per l'inquadramento, non per il dettaglio. "
                       "Per il massimo dettaglio usa un file GeoTIFF (es. LiDAR regionale).")
         note.setWordWrap(True)
@@ -241,19 +252,15 @@ class SpeleoMapDialog(QDialog):
         # precompila con la nuvola di punti caricata nel progetto
         for l in QgsProject.instance().mapLayers().values():
             if isinstance(l, QgsPointCloudLayer) and l.source().lower().endswith(".las"):
-                self.set_las(l.source(), l.crs())
+                self.set_las(l.source())
                 break
 
-    def set_las(self, path, crs=None):
+    def set_las(self, path):
+        from .smg_crs_guard import select_declared
         self.las.setText(path)
-        from .smg_input_las import read_las_epsg
-        code = read_las_epsg(path)
-        if code:                                   # il sistema dichiarato nel LAS ha la precedenza (resta modificabile)
-            crs = QgsCoordinateReferenceSystem("EPSG:%d" % code)
-        if crs is not None and crs.isValid():
-            self.crs.setCrs(crs)
-        self.crs_hint.setText(("Letto dal file LAS: EPSG:%d (puoi cambiarlo)" % code) if code else
-                              "Il LAS non dichiara il sistema di riferimento: sceglilo tu.")
+        if path != self._crs_path:
+            self.crs_hint.setText(select_declared(path, self.crs))
+            self._crs_path = path
         if not self.out.text():
             self.out.setText(os.path.join(os.path.expanduser("~"), "SpeleoMap",
                                           os.path.splitext(os.path.basename(path))[0].replace(" ", "_")))
@@ -273,7 +280,7 @@ class SpeleoMapDialog(QDialog):
 
     def _grade_changed(self, text):
         desc = dict(self._grades).get(text.strip(), "Codice personalizzato (formato UISv1 X-Y-Z)")
-        self.grade_info.setText(desc + ".  X = poligonale (1-6, X), Y = dettagli (1-4), lettere = controlli (B anelli, C strumenti, E dati elettronici, F ingresso preciso).")
+        self.grade_info.setText(desc + ". Il plugin registra la dichiarazione ma non certifica il grado. Criteri: UIS Survey and Mapping.")
 
     def pick_dem(self):
         p, _ = QFileDialog.getOpenFileName(self, "File DEM", "", "Raster (*.tif *.tiff *.asc *.vrt)")
@@ -302,18 +309,30 @@ class SpeleoMapDialog(QDialog):
         if not las or not os.path.exists(las):
             QMessageBox.warning(self, "LiDAR", "Seleziona prima il file LAS.")
             return
-        with open(las, "rb") as fh:
-            h = fh.read(227)
-        mxx, mnx, mxy, mny = struct.unpack("<4d", h[179:211])
-        ext = QgsRectangle(mnx, mny, mxx, mxy)
-        ext.grow(self.t_buf.value())
+        from .smg_crs_guard import confirm_inputs
+        if not confirm_inputs(self, [las], self.crs.crs()):
+            return
+        if QMessageBox.question(self, "Servizio online MASE",
+                "Inviare l'estensione geografica del rilievo al servizio MASE via HTTPS?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
         try:
-            tiles = lidar_index(ext, self.crs.crs())
+            from .smg_las_header import read_las_header
+            import math
+            read_las_header(las)
+            with open(las, "rb") as fh:
+                h = fh.read(227)
+            mxx, mnx, mxy, mny = struct.unpack("<4d", h[179:211])
+            if not all(math.isfinite(v) for v in (mxx, mnx, mxy, mny)) or mxx < mnx or mxy < mny:
+                raise ValueError("Estensione LAS non valida.")
+            ext = QgsRectangle(mnx, mny, mxx, mxy)
+            ext.grow(self.t_buf.value())
+            tiles = lidar_index(ext, self.crs.crs(), allow_online=True)
         except Exception as e:
             QMessageBox.warning(self, "LiDAR", "Non riesco a consultare il quadro d'unione del Ministero: %s" % e)
             return
         if not tiles:
-            QMessageBox.information(self, "LiDAR", "Nessuna tavola LiDAR del Ministero copre quest'area: si usera' TINITALY 10 m.")
+            QMessageBox.information(self, "LiDAR", "Nessuna tavola LiDAR restituita per quest'area. Puoi usare un DTM locale o scegliere un DEM online con consenso.")
             return
         txt = "Tavole LiDAR (passo %.0f m) che coprono il rilievo e il margine di %.0f m:\n\n" % (tiles[0]["res"], self.t_buf.value())
         txt += "\n".join("%s  (%s, %s)" % (t["tavola"], t["regione"], t["data"]) for t in tiles)
@@ -340,14 +359,9 @@ class SpeleoMapDialog(QDialog):
         if not self.name.text().strip():
             QMessageBox.warning(self, "Nome grotta", "Inserisci il nome della grotta (va nel cartiglio).")
             return
-        from .smg_input_las import read_las_epsg
-        _code = read_las_epsg(las)
-        if _code and self.crs.crs().postgisSrid() != _code:
-            if QMessageBox.question(self, "Sistema di riferimento",
-                                    "Il file LAS dichiara EPSG:%d, ma hai scelto %s.\n\nUsare comunque %s?\n"
-                                    "(No = torna alla finestra per correggere)" % (_code, self.crs.crs().authid(), self.crs.crs().authid()),
-                                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
-                return
+        from .smg_crs_guard import confirm_inputs
+        if not confirm_inputs(self, [las], self.crs.crs()):
+            return
         out = self.out.text().strip() or os.path.join(os.path.dirname(las), "SpeleoMap")
         from .smg_util import parse_latlon
         try:
@@ -392,14 +406,14 @@ class SpeleoMapDialog(QDialog):
                    access_layer=(QgsProject.instance().mapLayer(self.acc_l.currentData()) if self.acc_l.currentData() else None),
                    access_quota=acc_q, shift_mode=self.sh_mode.currentData(), known_point=known,
                    shift_dx=self.sh_dx.value(), shift_dy=self.sh_dy.value(), shift_rot=self.sh_rot.value())
-        params = dict(las_path=las, crs=self.crs.crs(), cave_name=self.name.text(), location=self.loc.text(),
+        params = dict(las_path=las, crs=self.crs.crs(), crs_confirmed=True, grid=self.c_grid.isChecked(), cave_name=self.name.text(), location=self.loc.text(),
                       authors=self.auth.text(), survey_date=self.date.text(), station_step=self.st.value(),
                       section_step=self.sec.value(), section_thickness=self.th.value(),
                       profile_halfwidth=self.ph.value(), out_dir=out, axis_layer=axis_layer,
                       entrance_station=self.entr.text().strip(), entrance_latlon=latlon, entrance_alt=alt,
                       group=self.group.text().strip(), logo=self.logo.text().strip(), drafter=self.drafter.text().strip(),
                       instruments=self.instr.text().strip(), grade=self.grade.currentText().strip(), oggetto=self.oggetto.text().strip(),
-                      terrain=dict(enable=self.t_on.isChecked(), basemap=self.t_base.currentData(), dem=self.t_dem.currentData(),
+                      terrain=dict(enable=self.t_on.isChecked(), allow_online=self.c_online.isChecked(), basemap=self.t_base.currentData(), dem=self.t_dem.currentData(),
                                    dem_file=self.t_demf.text().strip(), catasto=self.t_cat.isChecked(), buffer=self.t_buf.value(),
                                    profile_line=self.t_prof.isChecked(), align=self.t_align.isChecked(),
                                    lidar_path=self.t_lidar.text().strip()),
@@ -412,7 +426,7 @@ class SpeleoMapDialog(QDialog):
         for k, w in (("authors", self.auth), ("group", self.group), ("logo", self.logo), ("drafter", self.drafter),
                      ("instruments", self.instr), ("oggetto", self.oggetto)):
             st.setValue(self._sk + k, w.text().strip())
-        st.setValue(self._sk + "grade", self.grade.currentText().strip())
+        st.setValue(self._sk + "grid", "true" if self.c_grid.isChecked() else "false")
         st.setValue(self._sk + "terrain_on", "true" if self.t_on.isChecked() else "false")
         st.setValue(self._sk + "terrain_base", self.t_base.currentData())
         st.setValue(self._sk + "terrain_dem_src", self.t_dem.currentData())
@@ -425,6 +439,7 @@ class SpeleoMapDialog(QDialog):
         st.setValue(self._sk + "viewer_points", int(self.v3dn.value()))
         st.setValue(self._sk + "terrain_profile", "true" if self.t_prof.isChecked() else "false")
         st.setValue(self._sk + "terrain_align", "true" if self.t_align.isChecked() else "false")
+        self.c_online.setChecked(False)
         self.run.setEnabled(False)
 
         def prog(msg):
@@ -437,9 +452,13 @@ class SpeleoMapDialog(QDialog):
             QMessageBox.critical(self, "Errore", str(e))
             return
         self.run.setEnabled(True)
-        msg = ("Fatto.\n\nPDF (4 tavole: pianta, profilo, sezioni, tabella poligonale):\n%s\n\nDXF:\n%s\n\nCSV: dati del profilo, poligonale, stazioni\n\n"
-               "Sviluppo asse %.1f m - %d sezioni - scala 1:%d\n\n"
+        msg = ("Fatto.\n\nPDF (pianta, profilo, sezioni, tabella poligonale):\n%s\n\nDXF:\n%s\n\nCSV: dati del profilo, poligonale, stazioni\n\n"
+               "Asse in pianta %.1f m - %d sezioni - scala 1:%d\n\n"
                "Il layout '%s' e' aperto in Gestione layout per eventuali ritocchi.") % (
             r["pdf"], "\n".join(os.path.basename(d) for d in r["dxf"]), r["length"], r["sections"], r["scales"][0], r["layout"])
+        if r.get("metric_file"):
+            msg += "\n\nRapporto misure: " + r["metric_file"]
+        if r.get("cave_export_note"):
+            msg += "\n\n" + r["cave_export_note"]
         QMessageBox.information(self, "SpeleoMap Generator", msg)
         QDesktopServices.openUrl(QUrl.fromLocalFile(r["pdf"]))

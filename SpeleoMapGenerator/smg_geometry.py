@@ -114,44 +114,7 @@ def centerline(x, y, step=1.0):
     return [QgsPointXY(float(a), float(b)) for a, b in P]
 
 
-def project_on_polyline(V, x, y):
-    """Per ogni punto: progressiva s lungo la polilinea e distanza laterale con segno."""
-    V = np.asarray(V, dtype=float)
-    seg = V[1:] - V[:-1]
-    L = np.hypot(seg[:, 0], seg[:, 1])
-    cum = np.concatenate([[0.0], np.cumsum(L)])
-    best_d = np.full(len(x), np.inf)
-    best_s = np.zeros(len(x))
-    best_o = np.zeros(len(x))
-    for k in range(len(seg)):
-        if L[k] <= 0:
-            continue
-        ax, ay = V[k]
-        dx, dy = seg[k] / L[k]
-        rx, ry = x - ax, y - ay
-        t = np.clip(rx * dx + ry * dy, 0.0, L[k])
-        px, py = ax + dx * t, ay + dy * t
-        d = (x - px) ** 2 + (y - py) ** 2
-        m = d < best_d
-        best_d[m] = d[m]
-        best_s[m] = cum[k] + t[m]
-        best_o[m] = (dx * ry - dy * rx)[m]
-    return best_s, best_o, cum[-1]
-
-
-def point_and_dir_at(V, s):
-    V = np.asarray(V, dtype=float)
-    seg = V[1:] - V[:-1]
-    L = np.hypot(seg[:, 0], seg[:, 1])
-    cum = np.concatenate([[0.0], np.cumsum(L)])
-    k = int(np.clip(np.searchsorted(cum, s) - 1, 0, len(seg) - 1))
-    t = (s - cum[k]) / L[k] if L[k] > 0 else 0.0
-    p = V[k] + seg[k] * t
-    # direzione media locale (piu' stabile)
-    k0, k1 = max(0, k - 1), min(len(seg) - 1, k + 1)
-    d = (V[k1 + 1] - V[k0])
-    d = d / (np.linalg.norm(d) or 1.0)
-    return p, d
+from .smg_metric_geometry import project_on_polyline, point_and_dir_at
 
 
 def envelope(a, b, step, min_count=3, min_height=0.3, max_gap_bins=2, max_jump=None, min_pts=3):

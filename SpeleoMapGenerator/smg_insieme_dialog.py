@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """SpeleoMap Generator - finestra RILIEVO D'INSIEME (piu' grotte + scansioni di collegamento)."""
 import os
+from .smg_util import slug
 import traceback
 
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit, QPushButton,
                                  QTableWidget, QTableWidgetItem, QCheckBox, QComboBox, QFileDialog, QMessageBox,
                                  QHeaderView, QApplication, QDoubleSpinBox, QAbstractItemView)
-from qgis.core import QgsProject, QgsSettings
+from qgis.core import QgsProject, QgsSettings, QgsCoordinateReferenceSystem
 from qgis.gui import QgsProjectionSelectionWidget
 
 PREFIX = "SpeleoMap - "
@@ -48,9 +49,9 @@ class InsiemeDialog(QDialog):
         h.addWidget(b)
         f.addRow("Cartella dei risultati", h)
         self.crs = QgsProjectionSelectionWidget()
-        self.crs.setCrs(QgsProject.instance().crs())
+        self.crs.setCrs(QgsCoordinateReferenceSystem())
         f.addRow("Sistema di riferimento", self.crs)
-        f.addRow("", QLabel("<i>Si imposta da solo dal primo LAS aggiunto; puoi sempre cambiarlo.</i>"))
+        f.addRow("", QLabel("<i>Si imposta dal primo LAS con CRS dichiarato; tutti i file devono essere compatibili.</i>"))
         v.addLayout(f)
 
         v.addWidget(QLabel("<b>Parti</b> (le grotte) - quelle gia' elaborate nel progetto compaiono da sole; con "
@@ -118,12 +119,19 @@ class InsiemeDialog(QDialog):
         h = QHBoxLayout()
         self.c_pdf = QCheckBox("Tavole PDF d'insieme")
         self.c_las = QCheckBox("LAS d'insieme")
+        self.c_grid = QCheckBox("Griglia nelle tavole d'insieme")
+        self.c_grid.setChecked(QgsSettings().value(SK + "grid", "true") == "true")
         self.c_3d = QCheckBox("Vista 3D percorribile")
         for c in (self.c_pdf, self.c_las, self.c_3d):
             c.setChecked(True)
             h.addWidget(c)
+        h.addWidget(self.c_grid)
         h.addStretch(1)
         v.addLayout(h)
+        self.c_online = QCheckBox("Consenti servizi cartografici online per questa elaborazione")
+        self.c_online.setChecked(False)
+        self.c_online.setToolTip("I servizi esterni ricevono l'area geografica richiesta (coordinate/estensione e indirizzo IP). Senza consenso si usano solo DEM locali. Le basemap online possono restare nel QGZ.")
+        v.addWidget(self.c_online)
         self.msg = QLabel("")
         self.msg.setWordWrap(True)
         v.addWidget(self.msg)
@@ -220,12 +228,18 @@ class InsiemeDialog(QDialog):
         self.tp.setCurrentCell(t, 1)
 
     def _check_crs(self, fn):
-        from .smg_insieme import las_epsg
-        from qgis.core import QgsCoordinateReferenceSystem
-        e = las_epsg(fn)
-        if e and self.crs.crs().postgisSrid() != e:
-            self.crs.setCrs(QgsCoordinateReferenceSystem("EPSG:%d" % e))
-            self.msg.setText("Sistema di riferimento impostato dal file %s: EPSG:%d." % (os.path.basename(fn), e))
+        from .smg_crs_guard import select_declared
+        self.msg.setText(select_declared(fn, self.crs, reset=False))
+
+    def _confirm_crs(self, parts, connections):
+        from .smg_insieme import input_paths
+        from .smg_crs_guard import confirm_inputs
+        try:
+            paths = input_paths(parts, connections, PREFIX, self.crs.crs())
+        except (RuntimeError, ValueError) as exc:
+            QMessageBox.warning(self, TITLE, str(exc))
+            return False
+        return confirm_inputs(self, paths, self.crs.crs())
 
     def _new_part_row(self, fn, kind="grotta"):
         r = self.tp.rowCount()
@@ -329,6 +343,8 @@ class InsiemeDialog(QDialog):
             QMessageBox.information(self, TITLE, "Spunta almeno una parte; l'anteprima serve per le parti nuove con una "
                                     "posizione da calcolare o per le scansioni di collegamento.")
             return
+        if not self._confirm_crs(parts, self._conns()):
+            return
         try:
             QApplication.setOverrideCursor(Qt.WaitCursor)
             root = QgsProject.instance().layerTreeRoot()
@@ -397,7 +413,7 @@ class InsiemeDialog(QDialog):
             QMessageBox.information(self, TITLE, "Spunta almeno una parte.")
             return
         name = self.name.text().strip() or "Rilievo d'insieme"
-        out = self.out.text().strip() or os.path.join(_out_base(), name.replace(" ", "_").replace("'", ""))
+        out = self.out.text().strip() or os.path.join(_out_base(), slug(name))
         st = QgsSettings()
         st.setValue(SK + "ins_name", name)
         st.setValue(SK + "ins_out", self.out.text().strip())
@@ -409,22 +425,15 @@ class InsiemeDialog(QDialog):
         part_defaults = dict(authors=st.value(SK + "authors", ""), group=meta["group"], logo=meta["logo"],
                              drafter=st.value(SK + "drafter", ""), instruments=st.value(SK + "instruments", "Scansione LiDAR"),
                              grade=st.value(SK + "grade", ""), basemap=st.value(SK + "terrain_base", "esri"))
-        cfg = dict(name=name, out_dir=out, crs=self.crs.crs(), prefix=PREFIX, parts=parts, connections=self._conns(),
+        cfg = dict(name=name, out_dir=out, allow_online=self.c_online.isChecked(), crs=self.crs.crs(), prefix=PREFIX, parts=parts, connections=self._conns(),
                    part_defaults=part_defaults, level_parts=self.lv_parts.text().strip(),
                    level_z=(self.lv_z.text().strip().replace(",", ".") or None),
-                   pdf=self.c_pdf.isChecked(), las=self.c_las.isChecked(), viewer3d=self.c_3d.isChecked(),
+                   pdf=self.c_pdf.isChecked(), grid=self.c_grid.isChecked(), las=self.c_las.isChecked(), viewer3d=self.c_3d.isChecked(),
                    meta=meta, info_extra=info)
-        from .smg_insieme import las_epsg
-        want = self.crs.crs().postgisSrid()
-        diff = sorted({(os.path.basename(q["las"]), e) for q in parts + cfg["connections"]
-                       for e in [las_epsg(q["las"]) if q.get("las") and os.path.exists(q["las"]) else None]
-                       if e and e != want})
-        if diff:
-            if QMessageBox.question(self, TITLE, "Questi file dichiarano un sistema diverso da %s:\n%s\n\nUsare comunque %s?"
-                                    % (self.crs.crs().authid(), "\n".join("  %s: EPSG:%d" % d for d in diff), self.crs.crs().authid()),
-                                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
-                return
-            cfg["crs_confirmed"] = True
+        if not self._confirm_crs(parts, cfg["connections"]):
+            return
+        cfg["crs_confirmed"] = True
+        self.c_online.setChecked(False)
         self.b_run.setEnabled(False)
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
