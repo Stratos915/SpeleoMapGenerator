@@ -18,7 +18,7 @@ References (official QGIS documentation):
 - [x] QGIS 3.x target explicitly declared; QGIS 4 not claimed.
 - [ ] Verify actual runtime dependencies on all target platforms; document how to obtain any missing dependency in QGIS Python.
 - [ ] Full English UI or translation resources; retain Italian localization.
-- [ ] Add a practical user manual and screenshots from a verified run.
+- [x] Add a practical user manual and screenshots from a verified run: [English](USER_GUIDE_EN.md), [Italiano](USER_GUIDE_IT.md), [synthetic example generator](../examples/generate_synthetic_example.py). Verified against the exact 1.2.1 package with QGIS 3.40.6/Linux offscreen; desktop and cross-platform use still pending.
 
 ## Stage 2 — code and regression review
 

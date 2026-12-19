@@ -1,6 +1,6 @@
 # SpeleoMap Generator
 
-[Italiano](#italiano) · [Publication readiness checklist](docs/QGIS_PUBLICATION_CHECKLIST.md)
+[Italiano](#italiano) · [User guide EN](docs/USER_GUIDE_EN.md) · [Manuale IT](docs/USER_GUIDE_IT.md) · [Publication readiness checklist](docs/QGIS_PUBLICATION_CHECKLIST.md)
 
 ## English
 
