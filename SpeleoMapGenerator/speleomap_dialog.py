@@ -9,13 +9,14 @@ from qgis.core import QgsProject, QgsPointCloudLayer, QgsVectorLayer, QgsWkbType
 from qgis.gui import QgsProjectionSelectionWidget
 
 from .speleomap_engine import generate
+from .smg_version import VERSION
 
 
 class SpeleoMapDialog(QDialog):
     def __init__(self, iface):
         super().__init__(iface.mainWindow())
         self.iface = iface
-        self.setWindowTitle("SpeleoMap Generator 1.1 - pianta, profilo, sezioni da LAS")
+        self.setWindowTitle("SpeleoMap Generator %s - pianta, profilo, sezioni da LAS" % VERSION)
         self.resize(660, 520)
         lay = QVBoxLayout(self)
         # tre schede: Rilievo, Cartiglio e gruppo, Parametri

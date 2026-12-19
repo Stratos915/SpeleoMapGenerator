@@ -14,6 +14,7 @@ from qgis.core import (Qgis, QgsProject, QgsPrintLayout, QgsLayoutItemPage, QgsL
 
 from .smg_layers import mem_layer, add_rows, style_marker, label
 from .smg_layout import add_page
+from .smg_version import VERSION
 
 
 def _group_layers(root, gname):
@@ -81,7 +82,7 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
     info_lines.append("Somma assi in pianta (non sviluppo 3D): %.1f m" % tot +
                       ("  -  " + "; ".join("distanza %s-%s: %.0f m" % g for g in gaps) if gaps else ""))
     info_lines.append("Sistema di riferimento: %s %s" % (crs.authid(), crs.description()))
-    info_lines.append("QGIS %s / SpeleoMap Generator - unione - %s" % (Qgis.version().split("-")[0], datetime.date.today().strftime("%d/%m/%Y")))
+    info_lines.append("QGIS %s / SpeleoMap Generator %s - unione - %s" % (Qgis.version().split("-")[0], VERSION, datetime.date.today().strftime("%d/%m/%Y")))
     info = "\n".join(info_lines)
     meta = dict(meta or {})
     meta.setdefault("group", "Gruppo speleologico")

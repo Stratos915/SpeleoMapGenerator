@@ -25,6 +25,7 @@ from .smg_profile_data import profile_samples, value_at, write_profile_csv, prof
 from .smg_export_cave import write_svx, write_compass_dat, build_shots
 from .smg_metrics import chainages, numeric, profile_metrics, shot_totals
 from .smg_layout_rules import grade_or_unknown
+from .smg_version import VERSION
 from .smg_input_las import *  # noqa: F401,F403
 from .smg_geometry import *  # noqa: F401,F403
 from .smg_layers import *  # noqa: F401,F403
@@ -688,7 +689,7 @@ def generate(params, progress=None):
     if not metrics["complete"]:
         info_lines.append("Profilo parziale: %.0f%% di progressiva con quote valide." %
                           (100 * metrics["coverage_fraction"]))
-    info_lines.append("QGIS %s / SpeleoMap Generator 1.1 - %s" % (Qgis.version().split("-")[0], datetime.date.today().strftime("%d/%m/%Y")))
+    info_lines.append("QGIS %s / SpeleoMap Generator %s - %s" % (Qgis.version().split("-")[0], VERSION, datetime.date.today().strftime("%d/%m/%Y")))
     info = "\n".join(info_lines)
     table_count = table_page_count(len(station_positions))
     n_tav = 3 + table_count + int(bool((params.get("terrain") or {}).get("enable")))

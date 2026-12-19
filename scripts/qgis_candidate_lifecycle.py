@@ -1,0 +1,162 @@
+"""Run inside actual desktop QGIS with --code and a disposable --profiles-path.
+
+Set SMG_CANDIDATE_ZIP and SMG_TEST_RESULT to absolute paths. Never run this
+against a profile containing an existing SpeleoMapGenerator installation.
+The script installs the exact ZIP through QGIS's native installer, opens each
+menu dialog, unloads and starts the plugin again.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import traceback
+import zipfile
+import sys
+import importlib.util
+
+from qgis.core import QgsApplication, QgsSettingsTree, Qgis
+from qgis.PyQt.QtCore import QTimer
+from qgis.PyQt.QtWidgets import QApplication, QDialog, QMainWindow
+from qgis import utils as qutils
+
+NAME = "SpeleoMapGenerator"
+ZIP = Path(os.environ["SMG_CANDIDATE_ZIP"]).resolve()
+RESULT = Path(os.environ["SMG_TEST_RESULT"]).resolve()
+PROFILE = os.environ.get("SMG_HEADLESS_PROFILE")
+report = {"mode": "PyQGIS with Qt menu fixture" if PROFILE else "desktop QGIS", "zip_sha256": hashlib.sha256(ZIP.read_bytes()).hexdigest(),
+          "qgis": Qgis.version(), "checks": []}
+
+
+def check(condition, message):
+    if not condition:
+        raise AssertionError(message)
+    report["checks"].append(message)
+    print("PASS " + message, flush=True)
+
+
+def open_modal(action, expected_class):
+    observed = []
+
+    def dismiss():
+        dialogs = [w for w in QApplication.topLevelWidgets()
+                   if isinstance(w, QDialog) and w.isVisible()]
+        for dialog in dialogs:
+            if dialog.__class__.__name__ == expected_class:
+                observed.append(dialog.windowTitle())
+                dialog.reject()
+                return
+        if QApplication.activeModalWidget() is not None:
+            QApplication.activeModalWidget().reject()
+
+    QTimer.singleShot(250, dismiss)
+    action.trigger()
+    check(bool(observed), f"{expected_class} opened through actual QAction")
+    return observed[0]
+
+
+class MenuFixture:
+    """Real Qt main window/menu; only the iface boundary is simulated."""
+    def __init__(self):
+        self.window = QMainWindow()
+        self.menu = self.window.menuBar().addMenu("Plugins")
+        self.window.show()
+
+    def mainWindow(self):
+        return self.window
+
+    def addPluginToMenu(self, menu, action):
+        self.menu.addAction(action)
+
+    def removePluginMenu(self, menu, action):
+        self.menu.removeAction(action)
+
+
+def run():
+    if PROFILE:
+        plugins_path = Path(PROFILE) / "python" / "plugins"
+        plugins_path.mkdir(parents=True, exist_ok=True)
+        check(not (plugins_path / NAME).exists(), "fresh PyQGIS test profile")
+        # Use the same shipped unzip helper as desktop Install from ZIP.
+        helper_path = Path(QgsApplication.pkgDataPath()) / "python/pyplugin_installer/unzip.py"
+        spec = importlib.util.spec_from_file_location("qgis_native_zip_helper", helper_path)
+        helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helper)
+        helper.unzip(str(ZIP), str(plugins_path))
+        qutils.iface = MenuFixture()
+        qutils.plugin_paths = [str(plugins_path)]
+        sys.path.insert(0, str(plugins_path))
+        qutils.updateAvailablePlugins()
+        check(NAME in qutils.available_plugins, "native QGIS plugin discovery")
+        check(qutils.pluginMetadata(NAME, "version") == "1.2.0", "QGIS metadata parsed")
+    else:
+        from pyplugin_installer import instance
+        from pyplugin_installer.installer_data import HOME_PLUGIN_PATH
+        plugins_path = Path(HOME_PLUGIN_PATH)
+        check(not (plugins_path / NAME).exists(), "fresh QGIS profile has no previous plugin")
+        QgsSettingsTree.node("plugin-manager").childSetting("automatically-check-for-updates").setValue(False)
+        instance().installFromZipFile(str(ZIP))
+    install_dir = plugins_path / NAME
+    check(install_dir.is_dir(), "QGIS ZIP extraction created plugin")
+    with zipfile.ZipFile(ZIP) as z:
+        check(all((plugins_path / name).read_bytes() == z.read(name)
+                  for name in z.namelist()), "installed files equal exact ZIP")
+    if NAME not in qutils.active_plugins:
+        check(qutils.loadPlugin(NAME) and qutils.startPlugin(NAME), "load/start")
+    check(NAME in qutils.active_plugins, "plugin enabled")
+    if PROFILE:
+        check(len(qutils.iface.menu.actions()) == 3, "three actions registered in real Qt menu")
+    plugin = qutils.plugins[NAME]
+    import SpeleoMapGenerator
+    from SpeleoMapGenerator.smg_version import VERSION
+    check(Path(SpeleoMapGenerator.__file__).resolve().is_relative_to(install_dir),
+          "runtime imports installed plugin, not source checkout")
+    check(VERSION == "1.2.0", "runtime version 1.2.0")
+    check(all(a is not None and not a.icon().isNull() for a in
+              (plugin.action, plugin.action_ins, plugin.action_tr)), "three menu actions with valid icons")
+    check("1.2.0" in open_modal(plugin.action, "SpeleoMapDialog"), "main dialog shows candidate version")
+    open_modal(plugin.action_ins, "InsiemeDialog")
+    plugin.action_tr.trigger()
+    QApplication.processEvents()
+    check(plugin.dlg_tr is not None and plugin.dlg_tr.isVisible(), "TracceDialog opened non-modally")
+    check(qutils.unloadPlugin(NAME) and NAME not in qutils.active_plugins,
+          "plugin unloaded")
+    check(plugin.dlg_tr is None and all(a is None for a in
+          (plugin.action, plugin.action_ins, plugin.action_tr)), "unload removed dialog and actions")
+    if PROFILE:
+        check(len(qutils.iface.menu.actions()) == 0, "real Qt menu has no stale actions")
+    check(qutils.loadPlugin(NAME) and qutils.startPlugin(NAME)
+          and NAME in qutils.active_plugins, "plugin re-enabled")
+    open_modal(qutils.plugins[NAME].action, "SpeleoMapDialog")
+    check(qutils.unloadPlugin(NAME), "second unload succeeded")
+    if PROFILE:
+        check(len(qutils.iface.menu.actions()) == 0, "no actions after second unload")
+
+
+def finish():
+    try:
+        run()
+        report["passed"] = True
+    except Exception:
+        report["passed"] = False
+        report["error"] = traceback.format_exc()
+        print(report["error"], flush=True)
+    finally:
+        RESULT.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        QApplication.quit()
+
+
+if PROFILE:
+    if Path(PROFILE).exists():
+        raise RuntimeError("SMG_HEADLESS_PROFILE must be a new directory")
+    Path(PROFILE).mkdir(parents=True)
+    app = QgsApplication([], True, PROFILE)
+    app.initQgis()
+    # Fail loudly instead of opening a modal error dialog during automated checks.
+    def raise_qgis_exception(exc_type, value, tb, *args, **kwargs):
+        raise value.with_traceback(tb)
+    qutils.showException = raise_qgis_exception
+    QTimer.singleShot(200, finish)
+    app.exec_()
+    sys.exit(0 if report.get("passed") else 1)
+else:
+    QTimer.singleShot(200, finish)

@@ -30,7 +30,7 @@ SpeleoMap Generator is an open-source QGIS plugin for cave cartography from geor
 
 4. Reload repositories, find **SpeleoMap Generator** and install it.
 
-Alternatively, download the existing [stable ZIP](https://github.com/Stratos915/SpeleoMapGenerator/blob/main/dist/SpeleoMapGenerator.zip) from the main branch and use Plugins → Manage and Install Plugins → Install from ZIP. A development branch does not update that package automatically.
+Alternatively, download the existing [stable ZIP](https://github.com/Stratos915/SpeleoMapGenerator/blob/main/dist/SpeleoMapGenerator.zip) from the main branch and use Plugins → Manage and Install Plugins → Install from ZIP. A development branch does not update that package automatically. The experimental 1.2.0 candidate is separate: see [candidate build and validation](docs/PACKAGE_VALIDATION_2026-12-19.md) for reproducible packaging, test evidence, and limitations.
 
 ### Getting started
 
@@ -55,7 +55,7 @@ Plugin QGIS per la **cartografia speleologica automatizzata**: da una nuvola di 
 - sezioni e profili lungo **tracce disegnate** dall'utente;
 - **rilievo d'insieme** di più grotte con collegamenti e **vista 3D** percorribile nel browser.
 
-Requisiti: **QGIS 3.40 o successivo nella serie 3.x** (compatibilità con QGIS 4 non ancora validata); librerie numpy e scipy (incluse in QGIS per Windows e macOS).
+Requisiti: **QGIS 3.40 o successivo nella serie 3.x** (compatibilità con QGIS 4 non ancora validata); librerie NumPy e SciPy disponibili nell'ambiente Python di QGIS. La candidata sperimentale 1.2.0 e' stata testata su Linux / QGIS 3.40.6; verifiche macOS e Windows ancora da eseguire.
 
 ## Installazione (consigliata: repository)
 
