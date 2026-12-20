@@ -39,7 +39,7 @@ jobs:
         run: |
           # Use a private, authenticated Xvfb display. The QGIS container has
           # no network, no CI credentials, read-only source and disposable output.
-          timeout --kill-after=10 240 xvfb-run -a -s '-screen 0 1280x900x24 -nolisten tcp' \
+          timeout --kill-after=10 120 xvfb-run -a -s '-screen 0 1280x900x24 -nolisten tcp' \
             bash -c '
               docker run --rm --network none --hostname "$(hostname)" \
                 --user "$(id -u):$(id -g)" \

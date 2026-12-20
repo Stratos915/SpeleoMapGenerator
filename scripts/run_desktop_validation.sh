@@ -30,14 +30,15 @@ mkdir "$work/profile_root"
 export SMG_CANDIDATE_ZIP="$candidate" SMG_EXPECTED_ZIP_SHA256="$expected"
 export SMG_DESKTOP_PROFILES_ROOT="$work/profile_root" SMG_DESKTOP_PROFILE_NAME="smg_test_124"
 export SMG_TEST_RESULT="$work/desktop_result.json" SMG_SYNTHETIC_OUTPUT_DIR="$work/synthetic"
+export SMG_LIFECYCLE_SCRIPT="$script_dir/qgis_candidate_lifecycle.py" PYTHONUNBUFFERED=1
 unset SMG_HEADLESS_PROFILE
 printf 'Isolated test directory: %s\n' "$work"
 printf 'The candidate hash matches. QGIS will open separately, perform checks and close when done.\n'
 set +e
 "$qgis_bin" --noplugins --noversioncheck --nocustomization --nologo \
   --profiles-path "$SMG_DESKTOP_PROFILES_ROOT" --profile "$SMG_DESKTOP_PROFILE_NAME" \
-  --code "$script_dir/qgis_candidate_lifecycle.py" > "$work/desktop.log" 2>&1
-rc=$?
+  --code "$SMG_LIFECYCLE_SCRIPT" 2>&1 | tee "$work/desktop.log"
+rc=${PIPESTATUS[0]}
 set -e
 if [ ! -f "$SMG_TEST_RESULT" ]; then
     echo "QGIS did not produce the lifecycle report (exit $rc). Nothing can be concluded about plugin success."

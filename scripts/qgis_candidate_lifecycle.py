@@ -23,7 +23,8 @@ from qgis.PyQt.QtWidgets import QApplication, QDialog, QMainWindow, QTabWidget, 
 from unittest.mock import patch
 from qgis import utils as qutils
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+SCRIPT_PATH = Path(os.environ.get("SMG_LIFECYCLE_SCRIPT") or globals().get("__file__", "")).resolve()
+sys.path.insert(0, str(SCRIPT_PATH.parent))
 from desktop_profile_guard import validate_profile
 
 NAME = "SpeleoMapGenerator"
@@ -206,7 +207,7 @@ def run_synthetic():
     from osgeo import ogr
     from SpeleoMapGenerator.speleomap_engine import generate
 
-    examples = Path(__file__).resolve().parent.parent / "examples"
+    examples = SCRIPT_PATH.parent.parent / "examples"
     sys.path.insert(0, str(examples))
     from generate_synthetic_example import generate as generate_inputs
 

@@ -24,3 +24,7 @@ The official QGIS 3.40 manual describes isolated profiles and their command-line
 ## Manual follow-up
 
 Open the synthetic PDF, check title block/grid/north/profile/table. Open each DXF in QGIS or CAD; reopen QGZ, check that all map layers are visible and layouts refer to the correct layers. Open the HTML with browser internet access disabled if feasible: rotate, zoom, pan, change point size, play/pause the tour and adjust speed. Use the synthetic file, not private real surveys. Report the exact OS/QGIS version and observed results. Only after independent desktop/browser validation and author approval consider the official QGIS submission; a local Bandit-clean result is not QGIS acceptance.
+
+## Independent desktop CI — first attempt
+
+[GitHub Actions run 50638305524](https://github.com/Stratos915/SpeleoMapGenerator/actions/runs/50638305524) rebuilt the exact ZIP and passed 5 guard tests. The official QGIS 3.40.11 desktop started under Xvfb, but QGIS executes `--code` using `exec(f.read())`, so it did not provide Python's `__file__` variable. The validation script failed **before installing the plugin**; the workflow timeout stopped the process. This was a defect in the test harness, not evidence that the candidate failed. The runner now explicitly passes the script's absolute path and streams its log. Retrying desktop validation without any candidate code change.
