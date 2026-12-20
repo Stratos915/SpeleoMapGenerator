@@ -27,7 +27,7 @@ The exact 1.1 ZIP was retrieved from the original Git commit: its ZIP CRCs are v
   `https://github.com/Stratos915/SpeleoMapGenerator/releases/download/v1.1/SpeleoMapGenerator.zip`.
 - Stable version, plugin ID, filename, QGIS compatibility, dates, description and experimental flag remain identical. The existing public feed address stays `https://raw.githubusercontent.com/Stratos915/SpeleoMapGenerator/main/plugins.xml`.
 - The candidate plug-in source and the 38-file ZIP are unchanged, SHA-256 `0d755a9171f80b4d12f50613ebff92b3091857e963c2791c46cb2df28d07264e`.
-- The historical pinned URL remains a **rollback fallback**, verified through GitHub's exact-revision file API. The public Release was published with author approval; the asset was downloaded through the authenticated browser and was byte-identical to the original ZIP. Anonymous desktop/client verification is still pending.
+- The historical pinned URL remains a **rollback fallback**, verified through GitHub's exact-revision file API. The public Release was published with author approval; the asset was downloaded through the authenticated browser and was byte-identical to the original ZIP. Anonymous external-client verification passed on 20 December; full desktop installation is still pending.
 
 ## Tested
 
@@ -36,10 +36,12 @@ The exact 1.1 ZIP was retrieved from the original Git commit: its ZIP CRCs are v
 - The check script does not use tokens, create commits, publish releases or modify the feed in place. It will refuse to write the intended release feed unless the public version-specific HTTPS download matches the exact stable SHA-256 and length.
 - Published [v1.1](https://github.com/Stratos915/SpeleoMapGenerator/releases/tag/v1.1) on 19 December 2026, following explicit author authorization. GitHub API confirmed draft=false, prerelease=false, tag target `4450abbb295e62e8357e41a71f645ca1c7428fb7`, one uploaded asset named `SpeleoMapGenerator.zip`, size 281,520 bytes and the original SHA-256. The downloaded file was compared byte for byte with the archived original and matched. Main remains at its original commit; no code or 1.2.3 package was published.
 
+- **20 December 2026:** unauthenticated curl and Python urllib downloads returned the exact stable bytes; the verifier generated XML identical to the staged feed. [Formal validation](FORMAL_VALIDATION_2026-12-20.md).
+
 ## Next steps — desktop validation and explicit approval before merge
 
 1. Preserve the backed-up exact stable ZIP and the original commit.
-2. GitHub Release v1.1 and the staged download address are verified as above. Independently test anonymous public download from an external client. The following helper may be used where direct public HTTPS connectivity is available (no authentication, and output must be a separate new file):
+2. GitHub Release v1.1 and the staged download address are verified as above. An independent anonymous public download passed on 20 December. Repeat with the following helper where direct public HTTPS connectivity is available (no authentication, and output must be a separate new file):
 
    ```bash
    python3 scripts/verify_distribution.py \

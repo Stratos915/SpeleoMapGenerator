@@ -30,9 +30,9 @@ SpeleoMap Generator is an open-source QGIS plugin for cave cartography from geor
 
 4. Reload repositories, find **SpeleoMap Generator** and install it.
 
-Alternatively, download the unchanged [stable 1.1 ZIP](https://github.com/Stratos915/SpeleoMapGenerator/releases/download/v1.1/SpeleoMapGenerator.zip) from the version-specific GitHub Release and use Plugins → Manage and Install Plugins → Install from ZIP. A development branch does not update that package automatically. The experimental 1.2.3 candidate is separate: see [security preflight and submission readiness](docs/SECURITY_PREFLIGHT_2026-12-19.md). The 1.2.2 candidate introduced localization: see [bilingual interface and validation](docs/LOCALIZATION_VALIDATION_2026-12-19.md). The earlier 1.2.1 candidate is documented in the [terrain security validation](docs/TERRAIN_SECURITY_2026-12-19.md) and [candidate build and validation](docs/PACKAGE_VALIDATION_2026-12-19.md) for reproducible packaging, test evidence, and limitations.
+Alternatively, download the unchanged [stable 1.1 ZIP](https://github.com/Stratos915/SpeleoMapGenerator/releases/download/v1.1/SpeleoMapGenerator.zip) from the version-specific GitHub Release and use Plugins → Manage and Install Plugins → Install from ZIP. A development branch does not update that package automatically. The experimental 1.2.3 candidate is separate: see [security preflight and submission readiness](docs/SECURITY_PREFLIGHT_2026-12-19.md). See also the [20 December formal scanner and distribution validation](docs/FORMAL_VALIDATION_2026-12-20.md), including remaining desktop blockers. The 1.2.2 candidate introduced localization: see [bilingual interface and validation](docs/LOCALIZATION_VALIDATION_2026-12-19.md). The earlier 1.2.1 candidate is documented in the [terrain security validation](docs/TERRAIN_SECURITY_2026-12-19.md) and [candidate build and validation](docs/PACKAGE_VALIDATION_2026-12-19.md) for reproducible packaging, test evidence, and limitations.
 
-**Distribution preparation:** this branch removes the tracked ZIP from its current source tree. The staged feed retains the stable 1.1 version and now points to the byte-identical verified v1.1 Release asset. The main feed is still unchanged; merge and official submission require separate author approval. See [distribution migration](docs/DISTRIBUTION_MIGRATION_2026-12-19.md).
+**Distribution preparation:** this branch removes the tracked ZIP from its current source tree. The staged feed retains the stable 1.1 version and now points to the byte-identical verified v1.1 Release asset. Anonymous download matched the stable archive on 20 December. The main feed is still unchanged; merge and official submission require separate author approval. See [distribution migration](docs/DISTRIBUTION_MIGRATION_2026-12-19.md).
 
 ### Privacy and terrain (experimental candidate 1.2.1)
 
@@ -90,7 +90,7 @@ Menu *Plugin* → *SpeleoMap Generator*:
 - **Rilievo d'insieme** – più grotte e collegamenti, vista 3D;
 - **Sezioni e profili a scelta** – su tracce disegnate.
 
-**Candidata 1.2.3:** la [verifica di sicurezza](docs/SECURITY_PREFLIGHT_2026-12-19.md) descrive i nuovi limiti LAS, la protezione dei risultati e i controlli ancora da completare.
+**Candidata 1.2.3:** la [verifica di sicurezza](docs/SECURITY_PREFLIGHT_2026-12-19.md) descrive i nuovi limiti LAS, la protezione dei risultati e i controlli ancora da completare. Il [rapporto del 20 dicembre](docs/FORMAL_VALIDATION_2026-12-20.md) documenta gli scanner formali e lo scaricamento anonimo della versione stabile.
 
 **Interfaccia introdotta nella candidata 1.2.2:** dal menu del plugin scegliere **Lingua interfaccia / Interface language…** e selezionare Italiano o English. La preferenza resta nel profilo QGIS. Le etichette delle tavole e gli identificativi tecnici mantengono le convenzioni precedenti. Il [rapporto di localizzazione](docs/LOCALIZATION_VALIDATION_2026-12-19.md) contiene i risultati dei test. La guida 1.2.1 resta utilizzabile per i parametri; in italiano, nella candidata 1.2.2 la voce Generate Cave Map è ora Genera mappa della grotta.
 
