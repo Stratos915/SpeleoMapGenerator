@@ -28,3 +28,11 @@ Open the synthetic PDF, check title block/grid/north/profile/table. Open each DX
 ## Independent desktop CI — first attempt
 
 [GitHub Actions run 50638305524](https://github.com/Stratos915/SpeleoMapGenerator/actions/runs/50638305524) rebuilt the exact ZIP and passed 5 guard tests. The official QGIS 3.40.11 desktop started under Xvfb, but QGIS executes `--code` using `exec(f.read())`, so it did not provide Python's `__file__` variable. The validation script failed **before installing the plugin**; the workflow timeout stopped the process. This was a defect in the test harness, not evidence that the candidate failed. The runner now explicitly passes the script's absolute path and streams its log. Retrying desktop validation without any candidate code change.
+
+## Independent desktop CI — passed
+
+[GitHub Actions run 50639044996](https://github.com/Stratos915/SpeleoMapGenerator/actions/runs/50639044996), job 156254814357, completed successfully on 20 December 2026. Official pinned QGIS Docker image `qgis/qgis@sha256:a21c733ec2d8c2b97257baebc95b441481bc595747d7015e15de7623b0e0ed45`, Linux x86_64 QGIS Desktop **3.40.11-Bratislava** on authenticated Xvfb, network-disabled container. Source was mounted read-only and the independently rebuilt ZIP matched the archived SHA-256 exactly.
+
+The [machine-readable desktop result](DESKTOP_RESULT_2026-12-20.json) is extracted from the successful CI log. **44 desktop checks passed**: confirmed effective profile isolation, exact native ZIP installer and exact installed bytes, correct runtime version, real dialogs and language switching, unload/re-enable, synthetic survey generation, four-page PDF and three editable DXFs, standalone HTML data, QGZ reopening with all 26 layers valid and no remote WMS provider. The synthetic result reported no warnings. The runner exited successfully. The earlier failed test-harness attempt remains documented for transparency.
+
+This completes independent Linux desktop installation and lifecycle validation of the 1.2.4 candidate. It does not establish macOS/Windows support, browser WebGL interaction, independent real-survey accuracy or official QGIS repository approval. The author can reproduce the desktop test using the corrected Mac kit (revision 2) without touching the habitual profile. Stable 1.1 and main remain unchanged.
