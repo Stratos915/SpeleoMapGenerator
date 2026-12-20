@@ -1,0 +1,26 @@
+# Desktop validation kit — 1.2.4
+
+**20 December 2026. Preparation/testing only. Production profile, stable 1.1 and main unchanged.**
+
+Exact candidate ZIP SHA-256 `85221df7d5292f0d02e248fbb3c8bbf8c696276004d5ce54c360de678864bc8e`, 327,825 bytes. This turn changes only external validation scripts/documents, not the plugin archive.
+
+## Test procedure
+
+1. Close any running QGIS after saving work. The test must not use a normal QGIS profile.
+2. Launch `bash scripts/run_desktop_validation.sh /path/to/qgis /path/to/SpeleoMapGenerator_1.2.4_candidate.zip 85221df7d5292f0d02e248fbb3c8bbf8c696276004d5ce54c360de678864bc8e /path/to/output-parent` with QGIS 3.40.x installed. The output parent must exist; each run makes a new `SMG_test_1.2.4_*` folder and fresh separate profiles root. On macOS, the kit's `scripts/collaudo_mac.sh` selects the app bundle, and the CFBundleExecutable in its Info.plist; an explicit app path may be provided when multiple installations exist.
+3. Before calling the actual desktop QGIS native Python ZIP installer, the script tests both the effective QGIS settings profile and the effective native installer destination against the requested disposable root and checks the exact ZIP hash again. If mismatched, it generates a failed report without installing anything or closing a normal profile.
+4. The actual UI dialogs and language transitions are exercised, with the plugin unloaded and re-enabled; the synthetic LAS is generated in the same disposable folder. The installed package produces PDF, three DXF files, generated CSVs, QGZ and standalone 3D HTML. The program checks layout page count/PDF signature, QGZ reopen/valid layers, DXF geometries, expected synthetic dimensions and embedded viewer data. It does not exercise WebGL interactions or real survey accuracy. On completion QGIS closes the disposable session.
+5. The launcher prints the report location (`desktop_result.json`) and log. Review failure reports/logs for personal paths before sharing. A missing report means the desktop test did not complete; a successful process exit by itself is insufficient.
+
+The official QGIS 3.40 manual describes isolated profiles and their command-line flags: https://docs.qgis.org/3.40/en/docs/user_manual/introduction/qgis_configuration.html
+
+## Executed locally
+
+- Five pure-Python safety guard tests passed (expected profile, wrong profile, wrong plugin folder, invalid/missing identity, symlinked destination).
+- Exact ZIP test run through the native Python extraction helper and a real Qt menu fixture in Linux/QGIS 3.40.6 offscreen: **48 checks passed**, including the synthetic export. 16,974 points, 10.30 m plan axis, 2.04 m observed depth, 5 sections, 4 PDF sheets, 26 valid QGZ layers; no result warnings. Browser WebGL not tested.
+- Built the archive also with system Python 3.13/zlib 1.3.1; byte-for-byte identical to the existing archive.
+- Shell syntax and paths validated locally; native macOS launcher, desktop QGIS UI and Windows not yet verified. Previous remote desktop startup was blocked by the display environment, not proven to be a plugin failure. This kit is a reproducible procedure, not a passed macOS test.
+
+## Manual follow-up
+
+Open the synthetic PDF, check title block/grid/north/profile/table. Open each DXF in QGIS or CAD; reopen QGZ, check that all map layers are visible and layouts refer to the correct layers. Open the HTML with browser internet access disabled if feasible: rotate, zoom, pan, change point size, play/pause the tour and adjust speed. Use the synthetic file, not private real surveys. Report the exact OS/QGIS version and observed results. Only after independent desktop/browser validation and author approval consider the official QGIS submission; a local Bandit-clean result is not QGIS acceptance.

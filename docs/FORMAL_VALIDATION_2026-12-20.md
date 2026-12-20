@@ -53,17 +53,7 @@ Existing candidate evidence: [security preflight](SECURITY_PREFLIGHT_2026-12-19.
 
 QGIS 3.40.6-Bratislava Linux full desktop was attempted three ways: normal startup without a display was rejected; Qt offscreen startup with a dummy display terminated before running the lifecycle script; Xvfb 21.1.16 could not establish its local display socket. No desktop lifecycle report was generated. This is an environment limitation, not evidence that the plugin crashes. No production profile or user's Mac was changed.
 
-For the next full desktop check use the existing lifecycle script and the exact ZIP, in a **fresh separate profile**, closing existing desktop instances first. On macOS first verify the QGIS executable path (generally `/Applications/QGIS.app/Contents/MacOS/QGIS` or the installed QGIS LTR app bundle). Use an explicit new empty test directory, its absolute path, and the script retrieved from this branch:
-
-```bash
-export SMG_CANDIDATE_ZIP="/absolute/path/to/SpeleoMapGenerator_1.2.3_candidate.zip"
-export SMG_TEST_RESULT="/absolute/path/to/new-test-dir/desktop_result.json"
-"/path/to/QGIS.app/Contents/MacOS/QGIS" --noplugins --noversioncheck --nocustomization --nologo \
-  --profiles-path "/absolute/path/to/new-test-dir/profiles" --profile candidate123 \
-  --code "/absolute/path/to/qgis_candidate_lifecycle.py"
-```
-
-This command is a proposed test, not yet validated on macOS. Obtain `desktop_result.json`, confirm the SHA and passed status, then manually validate the synthetic survey, PDF/DXF, standalone 3D viewer, and stable feed in isolated profiles. Linux desktop and Windows checks remain pending.
+The isolated desktop procedure has since been strengthened and extended. Use the [1.2.4 desktop validation kit](DESKTOP_VALIDATION_2026-12-20.md), not the historical direct `--code` invocation. The new runner validates the actual profile and installer destination before installing, and checks synthetic outputs from the installed candidate. Full desktop and browser validation remain separate gates.
 
 ## Submission gate
 

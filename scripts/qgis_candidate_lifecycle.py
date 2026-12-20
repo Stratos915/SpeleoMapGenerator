@@ -1,7 +1,8 @@
 """Run inside actual desktop QGIS with --code and a disposable --profiles-path.
 
-Set SMG_CANDIDATE_ZIP and SMG_TEST_RESULT to absolute paths. Never run this
-against a profile containing an existing SpeleoMapGenerator installation.
+Use scripts/run_desktop_validation.sh to set the required ZIP, checksum,
+report path and disposable profile identity. Desktop installation is refused
+if the actual settings/plugins paths differ from the requested isolated profile.
 The script installs the exact ZIP through QGIS's native installer, opens each
 menu dialog, unloads and starts the plugin again.
 """
@@ -9,6 +10,7 @@ import configparser
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import traceback
 import zipfile
@@ -21,6 +23,9 @@ from qgis.PyQt.QtWidgets import QApplication, QDialog, QMainWindow, QTabWidget, 
 from unittest.mock import patch
 from qgis import utils as qutils
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from desktop_profile_guard import validate_profile
+
 NAME = "SpeleoMapGenerator"
 ZIP = Path(os.environ["SMG_CANDIDATE_ZIP"]).resolve()
 with zipfile.ZipFile(ZIP) as archive:
@@ -30,7 +35,21 @@ with zipfile.ZipFile(ZIP) as archive:
 RESULT = Path(os.environ["SMG_TEST_RESULT"]).resolve()
 PROFILE = os.environ.get("SMG_HEADLESS_PROFILE")
 report = {"mode": "PyQGIS with Qt menu fixture" if PROFILE else "desktop QGIS", "zip_sha256": hashlib.sha256(ZIP.read_bytes()).hexdigest(),
-          "qgis": Qgis.version(), "checks": []}
+          "qgis": Qgis.version(), "os": platform.system(), "machine": platform.machine(), "checks": []}
+desktop_safe = False
+
+
+def verify_desktop_profile():
+    """Never install into, clear or close an ordinary profile."""
+    from pyplugin_installer.installer_data import HOME_PLUGIN_PATH
+    expected = validate_profile(QgsApplication.qgisSettingsDirPath(), HOME_PLUGIN_PATH,
+                                os.environ.get("SMG_DESKTOP_PROFILES_ROOT"),
+                                os.environ.get("SMG_DESKTOP_PROFILE_NAME"))
+    check(not (expected / "python" / "plugins" / NAME).exists(),
+          "fresh desktop profile contains no previous candidate")
+    check(report["zip_sha256"] == os.environ.get("SMG_EXPECTED_ZIP_SHA256"),
+          "exact expected ZIP SHA-256 confirmed in QGIS")
+    return expected
 
 
 def check(condition, message):
@@ -107,7 +126,7 @@ def run():
         from pyplugin_installer import instance
         from pyplugin_installer.installer_data import HOME_PLUGIN_PATH
         plugins_path = Path(HOME_PLUGIN_PATH)
-        check(not (plugins_path / NAME).exists(), "fresh QGIS profile has no previous plugin")
+        check(desktop_safe, "desktop profile isolation verified before native installer")
         QgsSettingsTree.node("plugin-manager").childSetting("automatically-check-for-updates").setValue(False)
         instance().installFromZipFile(str(ZIP))
     install_dir = plugins_path / NAME
@@ -173,13 +192,85 @@ def run():
         restarted.action_lang.trigger()
     check(language() == "it" and QgsSettings().value(SETTINGS_KEY) == "it", "switch back to Italian")
     open_modal(restarted.action, "SpeleoMapDialog", expected_tab="Rilievo")
+    if os.environ.get("SMG_SYNTHETIC_OUTPUT_DIR"):
+        run_synthetic()
     check(qutils.unloadPlugin(NAME), "second unload succeeded")
     if PROFILE:
         check(len(qutils.iface.menu.actions()) == 0, "no actions after second unload")
 
 
+def run_synthetic():
+    """Validate output from the installed package, not the source checkout."""
+    from qgis.core import (QgsProject, QgsCoordinateReferenceSystem, QgsVectorLayer,
+                           QgsFeature, QgsGeometry, QgsPointXY, QgsPrintLayout)
+    from osgeo import ogr
+    from SpeleoMapGenerator.speleomap_engine import generate
+
+    examples = Path(__file__).resolve().parent.parent / "examples"
+    sys.path.insert(0, str(examples))
+    from generate_synthetic_example import generate as generate_inputs
+
+    folder = Path(os.environ["SMG_SYNTHETIC_OUTPUT_DIR"]).resolve()
+    check(not folder.exists(), "fresh synthetic output directory")
+    folder.mkdir()
+    las, _ = generate_inputs(folder / "inputs")
+    crs = QgsCoordinateReferenceSystem("EPSG:32633")
+    axis = QgsVectorLayer("LineString?crs=EPSG:32633", "Synthetic axis", "memory")
+    feature = QgsFeature()
+    feature.setGeometry(QgsGeometry.fromPolylineXY([
+        QgsPointXY(500000, 4800000), QgsPointXY(500010.3, 4800000)]))
+    axis.dataProvider().addFeatures([feature])
+    axis.updateExtents()
+    project = QgsProject.instance()
+    project.addMapLayer(axis)
+    result = generate(dict(las_path=str(las), crs=crs, crs_confirmed=True,
+        cave_name="Synthetic test", location="Fictional", authors="Synthetic",
+        station_step=2, grid=True, section_step=2, section_thickness=.3,
+        profile_halfwidth=.4, out_dir=str(folder / "outputs"), axis_layer=axis,
+        terrain=dict(enable=False, allow_online=False), viewer3d=True))
+    check(result["n_points"] == 16974 and abs(result["length"] - 10.3) < 1e-6,
+          "synthetic input 16,974 points and 10.30 m plan axis")
+    check(abs(result["depth"] - 2.04) < .04 and result["sections"] == 5,
+          "synthetic depth approximately 2.04 m and five sections")
+    check(result["pages"] == 4 and Path(result["pdf"]).read_bytes().startswith(b"%PDF-"),
+          "four PDF layout pages and PDF signature")
+    for dxf in result["dxf"]:
+        ds = ogr.Open(dxf)
+        check(ds is not None and ds.GetLayer().GetFeatureCount() > 0,
+              "editable DXF reopens with features: " + Path(dxf).name)
+        ds = None
+    viewer = folder / "outputs" / "Synthetic_test_3d.html"
+    check(bool(result.get("viewer3d")) and viewer.is_file(), "3D HTML export created")
+    with viewer.open(encoding="utf-8") as handle:
+        html = handle.read()
+    check("POS_B64" in html and "COL_B64" in html,
+          "standalone HTML includes embedded synthetic point data (WebGL not tested)")
+    restored = QgsProject()
+    check(bool(result["qgz"]) and restored.read(result["qgz"]),
+          "exported QGIS project reopens")
+    layers = list(restored.mapLayers().values())
+    check(bool(layers) and all(layer.isValid() for layer in layers),
+          "all exported QGIS project layers valid")
+    check(all(layer.providerType() != "wms" for layer in layers),
+          "no remote WMS provider in offline project")
+    layer_count = len(layers)
+    restored.clear()
+    report["synthetic"] = {
+        "points": result["n_points"], "plan_axis_m": result["length"],
+        "observed_depth_m": result["depth"], "sections": result["sections"],
+        "pages": result["pages"], "qgz_layers": layer_count,
+        "warnings": result.get("warnings", [])
+    }
+    project.clear()
+    project.setDirty(False)
+
+
 def finish():
+    global desktop_safe
     try:
+        if not PROFILE:
+            verify_desktop_profile()
+            desktop_safe = True
         run()
         report["passed"] = True
     except Exception:
@@ -188,7 +279,8 @@ def finish():
         print(report["error"], flush=True)
     finally:
         RESULT.write_text(json.dumps(report, indent=2), encoding="utf-8")
-        QApplication.quit()
+        if PROFILE or desktop_safe:
+            QApplication.quit()
 
 
 if PROFILE:
