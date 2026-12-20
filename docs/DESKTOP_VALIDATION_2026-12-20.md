@@ -19,7 +19,7 @@ The official QGIS 3.40 manual describes isolated profiles and their command-line
 - Five pure-Python safety guard tests passed (expected profile, wrong profile, wrong plugin folder, invalid/missing identity, symlinked destination).
 - Exact ZIP test run through the native Python extraction helper and a real Qt menu fixture in Linux/QGIS 3.40.6 offscreen: **48 checks passed**, including the synthetic export. 16,974 points, 10.30 m plan axis, 2.04 m observed depth, 5 sections, 4 PDF sheets, 26 valid QGZ layers; no result warnings. Browser WebGL not tested.
 - Built the archive also with system Python 3.13/zlib 1.3.1; byte-for-byte identical to the existing archive.
-- Shell syntax and paths validated locally; native macOS launcher, desktop QGIS UI and Windows not yet verified. Previous remote desktop startup was blocked by the display environment, not proven to be a plugin failure. This kit is a reproducible procedure, not a passed macOS test.
+- Shell syntax and paths validated locally. At this initial preparation stage, the native macOS launcher, desktop QGIS UI and Windows were not yet verified. Previous remote desktop startup was blocked by the display environment, not proven to be a plugin failure. See the subsequent results below.
 
 ## Manual follow-up
 
@@ -35,4 +35,16 @@ Open the synthetic PDF, check title block/grid/north/profile/table. Open each DX
 
 The [machine-readable desktop result](DESKTOP_RESULT_2026-12-20.json) is extracted from the successful CI log. **44 desktop checks passed**: confirmed effective profile isolation, exact native ZIP installer and exact installed bytes, correct runtime version, real dialogs and language switching, unload/re-enable, synthetic survey generation, four-page PDF and three editable DXFs, standalone HTML data, QGZ reopening with all 26 layers valid and no remote WMS provider. The synthetic result reported no warnings. The runner exited successfully. The earlier failed test-harness attempt remains documented for transparency.
 
-This completes independent Linux desktop installation and lifecycle validation of the 1.2.4 candidate. It does not establish macOS/Windows support, browser WebGL interaction, independent real-survey accuracy or official QGIS repository approval. The author can reproduce the desktop test using the corrected Mac kit (revision 2) without touching the habitual profile. Stable 1.1 and main remain unchanged.
+This completes independent Linux desktop installation and lifecycle validation of the 1.2.4 candidate. This Linux run alone does not establish macOS/Windows support, browser WebGL interaction, independent real-survey accuracy or official QGIS repository approval. See the subsequent author-provided macOS test below. Stable 1.1 and main remain unchanged.
+
+## Author's macOS desktop test — passed
+
+On 20 December 2026 the author supplied the full successful terminal output of the corrected macOS kit. The [machine-readable macOS result](DESKTOP_RESULT_MACOS_2026-12-20.json) transcribes the JSON included in that output; this is author-provided evidence, not an independently executed macOS run by the assistant. Initial path-not-found errors were resolved before the successful run.
+
+- QGIS Desktop **3.40.5-Bratislava**, Darwin, reported runtime machine architecture `x86_64` (hardware/native ARM support is not established by this report).
+- Native isolated-profile ZIP install, exact archive SHA-256 verified inside QGIS, installed files byte-matched, installed plugin runtime version 1.2.4.
+- **44/44 checks passed**, with the same check list and synthetic metrics as the Linux desktop result: 16,974 points; 10.30 m plan axis; 2.04 m observed depth; five sections; four PDF pages; three reopenable editable DXFs; embedded HTML point data; 26 valid QGZ layers; offline project without remote WMS.
+- The synthetic JSON reported no warnings. Non-blocking Qt log warnings were observed: Open Sans font alias fallback, three attempts to insert a null action, and initial dialog positions outside a known screen (Qt selected primary screen). These remain usability follow-up items, not failed tests. The shell's earlier compinit warning is separate from the plugin validation.
+- Windows desktop installation/lifecycle, hands-on browser WebGL and output visual review, independent real-survey comparisons, staged stable-feed desktop installation, lint/dependency review and official QGIS review remain outstanding.
+
+No changes to the candidate archive or stable distribution; PR remains draft.
