@@ -461,5 +461,7 @@ class SpeleoMapDialog(QDialog):
             msg += tr("\n\nRapporto misure: ") + r["metric_file"]
         if r.get("cave_export_note"):
             msg += "\n\n" + r["cave_export_note"]
+        if r.get("warnings"):
+            msg += "\n\n" + tr('Avvisi da verificare:') + "\n" + "\n".join(r["warnings"])
         QMessageBox.information(self, "SpeleoMap Generator", msg)
         QDesktopServices.openUrl(QUrl.fromLocalFile(r["pdf"]))

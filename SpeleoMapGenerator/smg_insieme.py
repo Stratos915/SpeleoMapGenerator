@@ -10,6 +10,7 @@ Collegamenti: file LAS aggiuntivi, posizionati
                sulle parti e sui collegamenti gia' posizionati (vedi smg_register).
 """
 from .smg_i18n import tr
+from .smg_diagnostics import warn
 import os
 import json
 import struct
@@ -121,8 +122,11 @@ def part_info(group, prefix):
         try:
             with open(jp, encoding="utf-8") as fh:
                 meta = json.load(fh)
-        except Exception:
-            meta = {}
+        except (OSError, ValueError) as error:
+            raise RuntimeError(warn(
+                'Metadati della parte non leggibili: rigenera la parte '
+                'o verifica il file parametri.',
+                error)) from None
     axis = QgsGeometry(next(lay["asse"].getFeatures()).geometry())
     from .smg_metrics import numeric
     stations = []
@@ -493,6 +497,21 @@ def process_new_part(p, cfg, step):
     return cfg["prefix"] + title
 
 
+def _finish_temporary_las(path, result, diagnostics):
+    """Keep the cleanup outcome consistent with the physical generated file."""
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        result.pop("las", None)
+    except OSError as error:
+        warn(
+            'LAS temporaneo non eliminato: il file è rimasto nella '
+            'cartella risultati.',
+            error, diagnostics=diagnostics)
+    else:
+        result.pop("las", None)
+
+
 # ----------------------------------------------------------------------------------------- tutto
 def build_all(cfg, progress=None):
     """cfg: name, out_dir, crs, prefix, parts=[dict(group, label, title, las)],
@@ -501,6 +520,7 @@ def build_all(cfg, progress=None):
     from .smg_util import slug
     from . import smg_export_3d as X
     step = progress or (lambda m: None)
+    diagnostics = []
     name, out_dir, crs = cfg["name"], cfg["out_dir"], cfg["crs"]
     from .smg_crs_guard import validate_inputs
     paths = input_paths(cfg["parts"], cfg.get("connections") or [], cfg["prefix"], crs)
@@ -648,7 +668,7 @@ def build_all(cfg, progress=None):
                                                                    c["how"].split(":")[0]) for c in conns))
         u = build_union([dict(label=P["label"], title=P["title"], group=P["group"], length=P["length"]) for P in parts],
                         name, out_dir, crs, info_extra=info, meta=cfg.get("meta"),
-                        layout_name="%s%s" % (cfg["prefix"], name), extras=extras, grid=cfg.get("grid", True), allow_online=cfg.get("allow_online") is True)
+                        layout_name="%s%s" % (cfg["prefix"], name), extras=extras, grid=cfg.get("grid", True), allow_online=cfg.get("allow_online") is True, diagnostics=diagnostics)
         res["pdf"] = u["pdf"]
         res["keep"] += u.get("keep", [])
         if cfg.get("qgz", True):
@@ -658,7 +678,10 @@ def build_all(cfg, progress=None):
                 res["qgz"] = export_project(out_dir, safe, name, crs, groups=[P["group"] for P in parts],
                                             layouts=[u["layout"]], extra_layers=res["keep"], progress=step, allow_online=cfg.get("allow_online") is True)
             except Exception as e:
-                step(tr("Progetto QGIS non creato (%s)") % e)
+                step(warn(
+                    'Progetto QGIS non creato: controlla il registro e gli '
+                    'export.',
+                    e, diagnostics=diagnostics))
     if cfg.get("viewer3d", True):
         step(tr("Percorso calpestabile e vista 3D..."))
         xyz, rgb, n = X.read_las_sample(las_out, 4000000)
@@ -682,9 +705,7 @@ def build_all(cfg, progress=None):
         res["viewer3d"] = html
         res["tour_length"] = tour[-1][0] if tour else 0.0
         if not cfg.get("las", True):
-            try:
-                os.remove(las_out)
-            except Exception:
-                pass
-    res["report"] = report
+            _finish_temporary_las(las_out, res, diagnostics)
+    res["warnings"] = diagnostics
+    res["report"] = report + diagnostics
     return res

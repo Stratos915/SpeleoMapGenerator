@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """SpeleoMap Generator - EXPORT CAD: DXF R12 editabile."""
+from .smg_diagnostics import warn
 import os
 import math
 import struct
@@ -34,8 +35,11 @@ def export_dxf(path, layers, crs, extent):
         dxf.setDestinationCrs(crs)
         try:
             dxf.setSymbologyExport(Qgis.FeatureSymbologyExport.NoSymbology)
-        except Exception:
-            pass
+        except Exception as error:
+            warn(
+                'DXF: impostazione simbologia non disponibile; '
+                'verificare il risultato.',
+                error)
         f = QFile(path)
         f.open(QIODevice.WriteOnly | QIODevice.Truncate)
         res = dxf.writeToFile(f, "UTF-8")

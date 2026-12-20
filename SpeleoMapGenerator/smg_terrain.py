@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """SpeleoMap Generator - CONTESTO TERRENO: basemap, DEM (Copernicus GLO-30), ombreggiatura, curve di livello."""
 from .smg_i18n import tr
+from .smg_diagnostics import warn
 import math
 import os
 import tempfile
@@ -124,8 +125,8 @@ def style_contours(vl, interval, on_image=False):
     try:
         from qgis.core import QgsPropertyCollection, QgsPalLayerSettings as P
         pal.dataDefinedProperties().setProperty(P.Show, __import__("qgis.core", fromlist=["QgsProperty"]).QgsProperty.fromExpression("\"quota\" %% %s = 0" % major))
-    except Exception:
-        pass
+    except Exception as error:
+        warn('Curve di livello: filtro delle etichette non applicato.', error)
     vl.setLabeling(QgsVectorLayerSimpleLabeling(pal))
     vl.setLabelsEnabled(True)
 
@@ -229,7 +230,7 @@ def file_dem(path, extent, crs, out_tif, res=None):
 LOCAL_DEM_DIR = os.path.join(os.path.expanduser("~"), "SpeleoMap", "DEM")
 
 
-def local_dem(extent, crs, folder=None):
+def local_dem(extent, crs, folder=None, *, diagnostics=None):
     """Cerca nella cartella dei DEM locali (~/SpeleoMap/DEM, anche nelle sottocartelle) un raster che copra tutta
     l'estensione; se ce ne sono piu' d'uno sceglie quello a risoluzione piu' fine. Restituisce il percorso o None."""
     folder = folder or LOCAL_DEM_DIR
@@ -257,7 +258,11 @@ def local_dem(extent, crs, folder=None):
                     if best is None or res < best[0]:
                         best = (res, p)
                 ds = None
-            except Exception:
+            except Exception as error:
+                warn(
+                    'DEM locale ignorato: lettura o georeferenziazione non '
+                    'valida.',
+                    error, diagnostics=diagnostics)
                 continue
     return best[1] if best else None
 
@@ -374,8 +379,8 @@ def catasto_it_layer(*, allow_online=False):
         return None
     try:
         lyr.renderer().setOpacity(0.45)
-    except Exception:
-        pass
+    except Exception as error:
+        warn('Catasto: opacità non applicata.', error)
     return lyr
 
 

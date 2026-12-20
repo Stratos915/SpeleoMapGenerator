@@ -27,6 +27,108 @@ def tr(source):
 
 
 ENGLISH = {
+    (
+        'DXF: impostazione simbologia non disponibile; verificare il '
+        'risultato.'
+    ): (
+        'DXF: symbology setting unavailable; check the result.'
+    ),
+    'Legenda: aggiornamento del simbolo non riuscito.': (
+        'Legend: symbol refresh failed.'
+    ),
+    'Legenda: formato del testo non applicato.': (
+        'Legend: text format not applied.'
+    ),
+    'Legenda: aggiornamento non riuscito.': 'Legend: refresh failed.',
+    (
+        'Freccia nord: collegamento alla mappa non riuscito; verificarne '
+        'la direzione.'
+    ): (
+        'North arrow: map link failed; verify its direction.'
+    ),
+    'Tabella: formato della cella non applicato.': (
+        'Table: cell format not applied.'
+    ),
+    (
+        'Tabella: larghezze delle colonne non applicate; verificare la '
+        'leggibilità.'
+    ): (
+        'Table: column widths not applied; check readability.'
+    ),
+    'Tabella: formato del testo non applicato.': (
+        'Table: text format not applied.'
+    ),
+    'Logo: modalità di ridimensionamento non applicata.': (
+        'Logo: resize mode not applied.'
+    ),
+    'Curve di livello: filtro delle etichette non applicato.': (
+        'Contours: label filter not applied.'
+    ),
+    'Catasto: opacità non applicata.': 'Cadastre: opacity not applied.',
+    'DEM locale ignorato: lettura o georeferenziazione non valida.': (
+        'Local DEM skipped: unreadable or invalid georeferencing.'
+    ),
+    (
+        'Progetto QGIS non creato: impossibile preservare il '
+        'collegamento del layer alle tavole.'
+    ): (
+        'QGIS project not created: cannot preserve the layer link to '
+        'layouts.'
+    ),
+    'Parte ignorata: metadati o geometria non leggibili.': (
+        'Survey part skipped: unreadable metadata or geometry.'
+    ),
+    (
+        'Parti non caricate: %d. Controlla il registro messaggi QGIS e '
+        'rigenera le parti mancanti.'
+    ): (
+        'Survey parts not loaded: %d. Check the QGIS message log and '
+        'regenerate the missing parts.'
+    ),
+    (
+        'Metadati della parte non leggibili: rigenera la parte o '
+        'verifica il file parametri.'
+    ): (
+        'Part metadata unreadable: regenerate the part or check the '
+        'parameter file.'
+    ),
+    (
+        'LAS temporaneo non eliminato: il file è rimasto nella cartella '
+        'risultati.'
+    ): (
+        'Temporary LAS could not be removed: the file remains in the '
+        'output folder.'
+    ),
+    'Progetto QGIS non creato: controlla il registro e gli export.': (
+        'QGIS project not created: check the log and exports.'
+    ),
+    "Contesto terreno d'insieme non disponibile.": (
+        'Combined terrain context unavailable.'
+    ),
+    (
+        'DEM di insieme non creato; il contesto della sola parte può '
+        'essere incompleto.'
+    ): (
+        'Combined DEM not created; the single-part context may be '
+        'incomplete.'
+    ),
+    'Coordinate WGS84 dell’accesso non disponibili: verificare il CRS.': (
+        'Access WGS84 coordinates unavailable: check the CRS.'
+    ),
+    'Ombreggiatura: stile di visualizzazione non applicato.': (
+        'Hillshade: display style not applied.'
+    ),
+    (
+        'File parametri non salvato: il rilievo d’insieme potrebbe '
+        'richiedere la rigenerazione della parte.'
+    ): (
+        'Parameter file not saved: the combined survey may require '
+        'regeneration of this part.'
+    ),
+    'File parametri incompleto non eliminato: non utilizzarlo.': (
+        'Incomplete parameter file could not be removed: do not use it.'
+    ),
+    'Avvisi da verificare:': 'Warnings to review:',
     "Il file da copiare non e' un file regolare.": 'The source must be a regular file.',
     'Troppi file con lo stesso nome nella cartella risultati.': 'Too many files with the same name in the output folder.',
     "Esiste gia' un progetto esportato nella cartella.": 'An exported project already exists in this folder.',

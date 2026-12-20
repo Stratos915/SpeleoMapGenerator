@@ -2,6 +2,7 @@
 """SpeleoMap Generator - MOTORE: orchestrazione (input -> geometrie -> layer -> tavole -> export).
 Le funzioni di supporto sono nei moduli smg_*.py."""
 from .smg_i18n import tr
+from .smg_diagnostics import warn
 import os
 import math
 import struct
@@ -38,6 +39,8 @@ from .smg_export_dxf import *  # noqa: F401,F403
 def generate(params, progress=None):
     """params: las_path, crs (QgsCoordinateReferenceSystem), cave_name, location, authors, survey_date,
     station_step, section_step, section_thickness, profile_halfwidth, out_dir, axis_layer (opzionale)."""
+    diagnostics = []
+
     def step(msg):
         log(msg)
         if progress:
@@ -658,11 +661,16 @@ def generate(params, progress=None):
             from qgis.core import QgsCoordinateTransform
             _g = QgsCoordinateTransform(crs, QgsCoordinateReferenceSystem("EPSG:4326"), QgsProject.instance()).transform(QgsPointXY(ent_pt))
             _ll_acc = (_g.y(), _g.x())
-        except Exception:
-            pass
+        except Exception as error:
+            warn(
+                'Coordinate WGS84 dell’accesso non disponibili: '
+                'verificare il CRS.',
+                error, diagnostics=diagnostics)
         _lbl = "Accesso" if ipogeo else "Ingresso"
         if _ll_acc:
             info_lines.append("%s: %s (WGS84%s)" % (_lbl, _fmt_ll(_ll_acc), ", posizione corretta" if prep["shift"].describe() else ""))
+        else:
+            info_lines.append("%s: coordinate WGS84 n.d." % _lbl)
     elif las_ll:
         info_lines.append("Ingresso: %s (WGS84, dal LAS)" % _fmt_ll(las_ll))
     elif gps:
@@ -763,8 +771,12 @@ def generate(params, progress=None):
             if tparams.get("dem", "auto") in ("auto", True) and dsrc != "lidar":
                 try:
                     from .smg_terrain import local_dem
-                    _loc = local_dem(dem_ext, crs)
-                except Exception:
+                    _loc = local_dem(dem_ext, crs, diagnostics=diagnostics)
+                except Exception as error:
+                    warn(
+                        'DEM locale ignorato: lettura o georeferenziazione '
+                        'non valida.',
+                        error, diagnostics=diagnostics)
                     _loc = None
                 if _loc:
                     dsrc = "locale"
@@ -1001,8 +1013,8 @@ def generate(params, progress=None):
     tparams = terrain_policy(params.get("terrain"))
     if tparams.get("enable"):
         step(tr("Contesto terreno (basemap, DEM, ombreggiatura, curve)..."))
-        from .smg_terrain import (basemap_layer, copernicus_dem, hillshade, contour_interval, contours, style_contours,
-                                  tinitaly_dem, file_dem, in_italy, DEM_CREDITS, catasto_it_layer)
+        from .smg_terrain import (basemap_layer, hillshade, contour_interval, contours, style_contours,
+                                  DEM_CREDITS, catasto_it_layer)
         from qgis.core import QgsRasterLayer
         tbuf = float(tparams.get("buffer") or 150.0)
         bb = QgsRectangle(outline.boundingBox())
@@ -1025,8 +1037,11 @@ def generate(params, progress=None):
                     hs_l.renderer().setOpacity(0.55 if tparams.get("basemap") else 0.9)
                     if tparams.get("basemap"):
                         hs_l.setBlendMode(QPainter.CompositionMode_Multiply)
-                except Exception:
-                    pass
+                except Exception as error:
+                    warn(
+                        'Ombreggiatura: stile di visualizzazione non '
+                        'applicato.',
+                        error)
                 cont_l = QgsVectorLayer(cg + "|layername=curve_livello", "curve di livello", "ogr")
                 style_contours(cont_l, iv, on_image=bool(tparams.get("basemap")))
                 t_leg.append((cont_l, "Curve di livello ogni %d m" % iv))
@@ -1243,18 +1258,18 @@ def generate(params, progress=None):
             from .smg_qgz import export_project
             qgz = export_project(out_dir, base, name, crs, groups=[gname], layouts=[lname], progress=step, allow_online=tparams["allow_online"])
         except Exception as e:
-            step(tr("Progetto QGIS non creato (%s)") % e)
+            step(warn(
+                'Progetto QGIS non creato: controlla il registro e gli '
+                'export.',
+                e, diagnostics=diagnostics))
     # parametri essenziali accanto alle tavole: servono al rilievo d'insieme per ritrovare il LAS della parte
-    try:
-        import json
-        with open(os.path.join(out_dir, "%s_parametri.json" % base), "w", encoding="utf-8") as fh:
-            json.dump(dict(las_path=las, cave_name=name, group=gname, crs=crs.authid(),
-                           survey_type=prep["kind"], date=datetime.date.today().isoformat(), grid=show_grid,
-                           crs_confirmed=True, crs_metadata_notes=crs_notes), fh, ensure_ascii=False, indent=1)
-    except Exception:
-        pass
+    from .smg_diagnostics import write_parameters
+    write_parameters(os.path.join(out_dir, "%s_parametri.json" % base),
+                     dict(las_path=las, cave_name=name, group=gname, crs=crs.authid(),
+                          survey_type=prep["kind"], date=datetime.date.today().isoformat(), grid=show_grid,
+                          crs_confirmed=True, crs_metadata_notes=crs_notes), diagnostics)
     step(tr("Fatto."))
-    return dict(out_dir=out_dir, pdf=pdf, dxf=[dxf_plan, dxf_prof, dxf_sec], gpkg=gpkg, layout=lname,
+    return dict(warnings=diagnostics, out_dir=out_dir, pdf=pdf, dxf=[dxf_plan, dxf_prof, dxf_sec], gpkg=gpkg, layout=lname,
                 n_points=n_all, length=L, svx=svx_path, dat=dat_path, terrain=terrain_info, entrance=ent_name, entrance_z=(round(ent_z, 2) if ent_z is not None else None), entrance_latlon_las=las_ll, gps_scarto=(round(scarto, 2) if scarto is not None else None), depth=(round(depth, 2) if depth is not None else None), rise=(round(rise, 2) if rise is not None else None), metrics=metrics, metric_file=metric_path, cave_export_note=cave_export_note, sections=len(sections), pages=layout.pageCollection().pageCount(), scales=(sc_plan, sc_prof, sc_sec), viewer3d=viewer3d, qgz=qgz,
                 survey_type=prep["kind"], access_xy=((round(ent_pt.x(), 3), round(ent_pt.y(), 3)) if prep.get("access") else None),
                 access_src=prep.get("access_src"), threshold_raw=prep.get("threshold_raw"),

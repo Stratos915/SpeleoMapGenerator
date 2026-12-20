@@ -11,6 +11,7 @@ ritocca e riesporta PDF, DXF o immagini senza rifare il rilievo.
 - i servizi web (ortofoto, OSM, catasto WMS) restano collegamenti: servono Internet per vederli.
 Il progetto aperto in QGIS non viene toccato."""
 from .smg_i18n import tr
+from .smg_diagnostics import warn
 
 import os
 import re
@@ -80,8 +81,14 @@ def _copy_layer(lyr, out_dir, base, extra_gpkg, used, step, copied):
         return None
     try:
         new.setId(lyr.id())
-    except Exception:
-        pass
+        if new.id() != lyr.id():
+            raise RuntimeError("Layer ID mismatch")
+    except Exception as error:
+        message = warn(
+            'Progetto QGIS non creato: impossibile preservare il '
+            'collegamento del layer alle tavole.',
+            error)
+        raise RuntimeError(message) from None
     return new
 
 

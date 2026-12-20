@@ -1,6 +1,6 @@
 # Formal validation — SpeleoMapGenerator 1.2.3
 
-**20 December 2026 — experimental candidate; not submitted to QGIS.**
+**20 December 2026 — historical 1.2.3 validation; not submitted to QGIS.** See the subsequent [1.2.4 remediation and revalidation](FAILURE_DIAGNOSTICS_2026-12-20.md).
 
 The tested artifact was the archived `SpeleoMapGenerator_1.2.3_candidate.zip` (324,514 bytes, 38 files), SHA-256 `0d755a9171f80b4d12f50613ebff92b3091857e963c2791c46cb2df28d07264e`. No candidate source, version or release was changed during this validation.
 

@@ -7,6 +7,7 @@ Ogni parte e' un gruppo 'SpeleoMap ... - <nome>' del progetto (generato dal plug
   ul. inquadramento d'insieme (se una parte ha il contesto terreno)
 """
 from .smg_i18n import tr
+from .smg_diagnostics import warn
 import datetime
 import os
 
@@ -47,7 +48,7 @@ def _relabel_entrances(lyr, prefix, crs, name):
     return m
 
 
-def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_name=None, extras=None, grid=True, allow_online=False):
+def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_name=None, extras=None, grid=True, allow_online=False, diagnostics=None):
     """parts: [dict(label='A', title='Rodini', group='SpeleoMap DEV - Rodini', length=..., entr_z=[...])].
     extras: elementi di riferimento esterni alle grotte (sentieri, tetti...): [dict(layer=QgsVectorLayer, legend='...')],
     disegnati sotto le grotte nella pianta d'insieme e nell'inquadramento."""
@@ -182,14 +183,18 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
         # DEM, ombreggiatura e curve di livello su tutta la tavola di inquadramento (non solo attorno a una parte)
         dem_note = "DEM e curve dalla parte %s." % tp["label"]
         try:
-            ctr, cl, sh, dem_note2 = _context_terrain(bb, crs, out_dir, name, keep, allow_online=allow_online)
+            ctr, cl, sh, dem_note2 = _context_terrain(bb, crs, out_dir, name, keep, allow_online=allow_online, diagnostics=diagnostics)
             T = dict(T)
             T["curve di livello"] = cl
             # sopra l'ortofoto niente ombreggiatura (coprirebbe l'immagine); senza ortofoto si usa quella nuova
             T["ombreggiatura"] = None if (T.get("Esri World Imagery") is not None or T.get("OpenStreetMap") is not None) else sh
             dem_note = dem_note2
-        except Exception:
-            pass
+        except Exception as error:
+            warn(
+                'DEM di insieme non creato; il contesto della sola '
+                'parte può essere incompleto.',
+                error, diagnostics=diagnostics)
+            dem_note += " " + tr("Contesto terreno d'insieme non disponibile.")
         for e in extras:
             lay.append(e["layer"])
             tleg.append((e["layer"], e["legend"]))
@@ -213,7 +218,7 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
         raise RuntimeError(tr("Esportazione PDF fallita (codice %s)") % res)
     return dict(pdf=pdf, layout=lname, pages=layout.pageCollection().pageCount(), gaps=gaps, total=tot, keep=keep)
 
-def _context_terrain(bb, crs, out_dir, name, keep, *, allow_online=False):
+def _context_terrain(bb, crs, out_dir, name, keep, *, allow_online=False, diagnostics=None):
     """DEM (TINITALY in Italia, altrimenti Copernicus GLO-30) su tutta l'area della tavola di inquadramento,
     con ombreggiatura e curve di livello. Restituisce (dem_tif, curve, ombreggiatura, nota)."""
     from qgis.core import QgsCoordinateTransform, QgsCoordinateReferenceSystem
@@ -228,12 +233,12 @@ def _context_terrain(bb, crs, out_dir, name, keep, *, allow_online=False):
         h = w * fh / fw
     c = bb.center()
     e = QgsRectangle(c.x() - w * 0.56, c.y() - h * 0.56, c.x() + w * 0.56, c.y() + h * 0.56)
-    tr = QgsCoordinateTransform(crs, QgsCoordinateReferenceSystem("EPSG:4326"), QgsProject.instance())
-    ll = tr.transform(c)
+    transform = QgsCoordinateTransform(crs, QgsCoordinateReferenceSystem("EPSG:4326"), QgsProject.instance())
+    ll = transform.transform(c)
     base = os.path.join(out_dir, slug(name))
     tif = base + "_dem_inquadramento.tif"
     from .smg_terrain import local_dem, file_dem
-    loc = local_dem(e, crs)
+    loc = local_dem(e, crs, diagnostics=diagnostics)
     if loc:
         tif, (mn, mx) = file_dem(loc, e, crs, tif)
         note = "DEM e curve: DEM locale %s, su tutta la tavola." % os.path.basename(loc)

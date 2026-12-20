@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """SpeleoMap Generator - LAYOUT: tavole PDF (pagina, mappa, griglia, cartiglio)."""
 from .smg_i18n import tr
+from .smg_diagnostics import warn
 import os
 import math
 import struct
@@ -196,8 +197,8 @@ def add_page(layout, idx, crs, layers, extent, scale_hint, title, subtitle, info
                 from qgis.core import QgsMapLayerLegendUtils
                 QgsMapLayerLegendUtils.setLegendNodeUserLabel(nd, 0, lab)
                 lg.model().refreshLayerLegend(nd)
-            except Exception:
-                pass
+            except Exception as error:
+                warn('Legenda: aggiornamento del simbolo non riuscito.', error)
         for st_, sz, bold in ((QgsLegendStyle.Title, 8, True), (QgsLegendStyle.SymbolLabel, 7, False)):
             try:
                 tf_ = lg.rstyle(st_).textFormat()
@@ -206,15 +207,15 @@ def add_page(layout, idx, crs, layers, extent, scale_hint, title, subtitle, info
                 tf_.setFont(f_)
                 tf_.setSize(sz)
                 lg.rstyle(st_).setTextFormat(tf_)
-            except Exception:
-                pass
+            except Exception as error:
+                warn('Legenda: formato del testo non applicato.', error)
         lg.setSymbolWidth(6)
         lg.setSymbolHeight(3)
         lg.setBoxSpace(1.5)
         try:
             lg.updateLegend()
-        except Exception:
-            pass
+        except Exception as error:
+            warn('Legenda: aggiornamento non riuscito.', error)
         lg.adjustBoxSize()
         mv(lg, xB, fy0 + 1.5)
         lg.refresh()
@@ -237,8 +238,8 @@ def add_page(layout, idx, crs, layers, extent, scale_hint, title, subtitle, info
         pic.setPicturePath(logo)
         try:
             pic.setResizeMode(QgsLayoutItemPicture.Zoom)
-        except Exception:
-            pass
+        except Exception as error:
+            warn('Logo: modalità di ridimensionamento non applicata.', error)
         layout.addLayoutItem(pic)
         mv(pic, xD + 2, y, 50, 10)
         y += 11
@@ -259,8 +260,11 @@ def add_page(layout, idx, crs, layers, extent, scale_hint, title, subtitle, info
         mv(na, fx + fw - 20, fy + 3, 16, 16)
         try:
             na.setLinkedMap(mp)
-        except Exception:
-            pass
+        except Exception as error:
+            warn(
+                'Freccia nord: collegamento alla mappa non riuscito; '
+                'verificarne la direzione.',
+                error)
     return mp, scale
 
 
@@ -327,13 +331,16 @@ def add_table_page(layout, idx, title, subtitle, info, note, meta, headers, rows
                 tfb.setFont(fb)
                 tfb.setSize(8)
                 cell.setTextFormat(tfb)
-            except Exception:
-                pass
+            except Exception as error:
+                warn('Tabella: formato della cella non applicato.', error)
     tb.setTableContents(content)
     try:
         tb.setColumnWidths([float(w) for w in col_widths])
-    except Exception:
-        pass
+    except Exception as error:
+        warn(
+            'Tabella: larghezze delle colonne non applicate; '
+            'verificare la leggibilità.',
+            error)
     try:
         tfh = QgsTextFormat()
         fh = QFont("Arial")
@@ -345,8 +352,8 @@ def add_table_page(layout, idx, title, subtitle, info, note, meta, headers, rows
         tfc.setFont(QFont("Arial"))
         tfc.setSize(8)
         tb.setContentTextFormat(tfc)
-    except Exception:
-        pass
+    except Exception as error:
+        warn('Tabella: formato del testo non applicato.', error)
     tb.setCellMargin(1.2)
     tb.setGridStrokeWidth(0.2)
     tb.setShowGrid(True)
@@ -378,8 +385,8 @@ def add_table_page(layout, idx, title, subtitle, info, note, meta, headers, rows
         pic.setPicturePath(logo)
         try:
             pic.setResizeMode(QgsLayoutItemPicture.Zoom)
-        except Exception:
-            pass
+        except Exception as error:
+            warn('Logo: modalità di ridimensionamento non applicata.', error)
         layout.addLayoutItem(pic)
         mv(pic, xD + 2, y, 50, 10)
         y += 11

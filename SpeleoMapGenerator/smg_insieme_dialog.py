@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """SpeleoMap Generator - finestra RILIEVO D'INSIEME (piu' grotte + scansioni di collegamento)."""
 from .smg_i18n import tr
+from .smg_diagnostics import warn
 import os
 from .smg_util import slug
 import traceback
@@ -172,16 +173,25 @@ class InsiemeDialog(QDialog):
     def _fill_parts(self):
         from .smg_insieme import find_part_groups, part_info
         self.tp.setRowCount(0)
+        skipped = 0
         for k, g in enumerate(find_part_groups(PREFIX)):
             try:
                 info = part_info(g, PREFIX)
-            except Exception:
+            except Exception as error:
+                skipped += 1
+                warn(
+                    'Parte ignorata: metadati o geometria non leggibili.',
+                    error)
                 continue
             self._set_row(self.tp.rowCount(), dict(use=False, label=chr(ord("A") + k) if k < 26 else str(k + 1),
                                                    title=info["title"], las=info["las"], group=g,
                                                    entrance=", ".join(e["station"] for e in info["entrances"])))
-        if self.tp.rowCount() == 0:
+        if skipped:
+            self.msg.setText(tr('Parti non caricate: %d. Controlla il registro messaggi QGIS e rigenera le parti mancanti.') % skipped)
+        elif self.tp.rowCount() == 0:
             self.msg.setText(tr("Nel progetto non ci sono grotte elaborate: aggiungile con 'Aggiungi LAS come parte'."))
+        else:
+            self.msg.clear()
 
     # una riga della tabella delle parti <-> dizionario (spostare righe con menu e numeri resta sicuro)
     def _row(self, r):
@@ -469,6 +479,8 @@ class InsiemeDialog(QDialog):
                 lines.append("%s: %s" % (os.path.basename(c["las"]), c["how"]))
             if res.get("tour_length"):
                 lines.append(tr("Giro 3D: %.0f m") % res["tour_length"])
+            if res.get("warnings"):
+                lines += [tr('Avvisi da verificare:')] + res["warnings"]
             self.msg.setText("\n".join(lines))
             QMessageBox.information(self, tr(TITLE), "\n".join(lines))
         except Exception as e:
