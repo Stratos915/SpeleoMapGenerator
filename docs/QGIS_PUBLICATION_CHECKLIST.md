@@ -17,6 +17,7 @@ References (official QGIS documentation):
 - [x] English quick-start documentation, while retaining Italian installation instructions.
 - [x] QGIS 3.x target explicitly declared; QGIS 4 not claimed.
 - [ ] Verify actual runtime dependencies on all target platforms; document how to obtain any missing dependency in QGIS Python.
+  - Source imports and packaged assets are now inventoried reproducibly; future desktop reports record exact NumPy/SciPy versions. Linux/macOS load evidence exists, but Windows and version-specific advisory review remain. See [dependency audit](DEPENDENCY_AUDIT_2026-12-21.md).
 - [x] Italian/English language selection, plugin-owned workflow UI, diagnostics and generated offline viewer controls in experimental 1.2.2. [Localization validation](LOCALIZATION_VALIDATION_2026-12-19.md). QGIS-native widgets follow QGIS locale; cartographic sheet labels and internal identifiers are intentionally unchanged. Desktop candidate checks have since passed on Linux and macOS; Windows and broader browser checks remain; the author confirmed the five basic manual viewer functions on macOS.
 - [x] Add a practical user manual and screenshots from a verified run: [English](USER_GUIDE_EN.md), [Italiano](USER_GUIDE_IT.md), [synthetic example generator](../examples/generate_synthetic_example.py). Verified against the exact 1.2.1 package with QGIS 3.40.6/Linux offscreen; the later 1.2.4 candidate passed Linux and macOS desktop checks; Windows and broader cross-platform use remain pending.
 
@@ -29,7 +30,7 @@ See [technical audit of 2026-12-18](TECHNICAL_AUDIT_2026-12-18.md) for evidence 
 - [x] Verified both vendored JavaScript blobs against upstream r147, included the MIT notice and replaced the empty icon with a readable provisional PNG.
 - [ ] Validate the above fixes in a clean QGIS installation and in a browser with the bundled libraries.
 
-- [ ] Inventory plugin source, data files, vendored libraries and license notices.
+- [x] Inventory plugin source, data files, vendored libraries and license notices. The fail-closed [dependency and packaged-asset audit](DEPENDENCY_AUDIT_2026-12-21.md) classifies all current imports and verifies the bundled three.js files and MIT notice.
 - [ ] Audit imports, error handling, path handling, temporary files, external calls, and private-data exposure.
   - Implemented terrain archive, explicit online permission and local DEM hardening in 1.2.1; see [terrain security validation](TERRAIN_SECURITY_2026-12-19.md). Formal scanner results are recorded on 20 December; exception handling, live services and general file-path/resource review remain.
 - [ ] Review geometry/CRS/unit checks; never assign an assumed CRS without explicit user confirmation.

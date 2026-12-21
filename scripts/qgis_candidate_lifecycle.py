@@ -107,6 +107,15 @@ class MenuFixture:
 
 
 def run():
+    # Record the actual versions supplied by this QGIS Python environment.
+    # Import success alone is insufficient for cross-platform publication
+    # claims, so the values are retained in the machine-readable result.
+    import numpy
+    import scipy
+    report["runtime_dependencies"] = {
+        "numpy": numpy.__version__, "scipy": scipy.__version__}
+    check(bool(numpy.__version__) and bool(scipy.__version__),
+          "NumPy and SciPy runtime dependencies import with recorded versions")
     if PROFILE:
         plugins_path = Path(PROFILE) / "python" / "plugins"
         plugins_path.mkdir(parents=True, exist_ok=True)
