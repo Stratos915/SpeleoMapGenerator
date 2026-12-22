@@ -9,6 +9,8 @@ Collegamenti: file LAS aggiuntivi, posizionati
   - "aggancia": i valori dati sono solo indicativi; il programma affina (+/-20 gradi, qualche metro)
                sulle parti e sui collegamenti gia' posizionati (vedi smg_register).
 """
+from .smg_i18n import tr
+from .smg_diagnostics import warn
 import os
 import json
 import struct
@@ -21,41 +23,43 @@ from qgis.core import QgsProject, QgsPointXY, QgsGeometry
 
 # ----------------------------------------------------------------------------------------- LAS grezzi
 def las_read(path):
-    """Legge un LAS (formati 0-10, non compresso): intestazione+VLR, record grezzi, coordinate in metri."""
-    with open(path, "rb") as fh:
-        b = fh.read()
-    if b[:4] != b"LASF":
-        raise RuntimeError("%s non e' un file LAS (i LAZ compressi non sono supportati)." % os.path.basename(path))
-    minor = b[25]
-    off, = struct.unpack("<I", b[96:100])
-    fmt = b[104] & 0x3F
-    rl, = struct.unpack("<H", b[105:107])
-    n, = struct.unpack("<I", b[107:111])
-    if minor >= 4:
-        n64, = struct.unpack("<Q", b[247:255])
-        n = n64 or n
-    sc = np.array(struct.unpack("<3d", b[131:155]))
-    of = np.array(struct.unpack("<3d", b[155:179]))
-    rec = np.frombuffer(b, np.uint8, count=n * rl, offset=off).reshape(n, rl).copy()
-    ints = rec[:, :12].copy().view("<i4").reshape(n, 3)
-    xyz = ints * sc + of
-    return dict(path=path, header=b[:off], fmt=fmt, rl=rl, minor=minor, rec=rec, xyz=xyz)
+    """Read validated, uncompressed LAS records for combining surveys."""
+    from .smg_las_header import read_raw_las
+    return read_raw_las(path)
 
 
 def las_write(path, items):
     """items: [(las_dict, xyz_nuove, point_source_id)] con lo stesso formato di punto. Scrive un LAS unico."""
+    if not items or any(len(x) == 0 for _, x, _ in items):
+        raise ValueError(tr("L'unione LAS richiede almeno una scansione non vuota."))
     L0 = items[0][0]
     for L, _, _ in items[1:]:
         if L["fmt"] != L0["fmt"] or L["rl"] != L0["rl"]:
-            raise RuntimeError("Le scansioni hanno formati di punto diversi (%s): esportale tutte con lo stesso programma."
+            raise RuntimeError(tr("Le scansioni hanno formati di punto diversi (%s): esportale tutte con lo stesso programma.")
                                % ", ".join(os.path.basename(i[0]["path"]) for i in items))
+    # Waveform records reference external/embedded packets that this writer cannot preserve.
+    if L0["fmt"] in (4, 5, 9, 10):
+        raise ValueError(tr("L'unione LAS con dati waveform non e' supportata."))
+    from .smg_las_header import _MIN_RECORD
+    if L0["rl"] != _MIN_RECORD[L0["fmt"]]:
+        raise ValueError(tr("L'unione LAS con record estesi non e' supportata."))
+    for L, x, sid in items:
+        if len(x) != len(L["rec"]) or np.shape(x)[1:] != (3,) or not np.isfinite(x).all():
+            raise ValueError(tr("Coordinate LAS d'insieme non valide."))
+        if not isinstance(sid, (int, np.integer)) or not 0 <= sid <= 65535:
+            raise ValueError(tr("Identificativo sorgente LAS fuori intervallo."))
     xyz = np.vstack([x for _, x, _ in items])
     of = np.floor(xyz.mean(axis=0))
+    if not np.isfinite(of).all():
+        raise ValueError(tr("Coordinate LAS d'insieme non valide."))
     psid_off = 20 if L0["fmt"] >= 6 else 18
     recs = []
     for L, x, sid in items:
         r = L["rec"].copy()
-        q = np.round((x - of) / 1e-4).astype("<i4")
+        quantized = np.round((x - of) / 1e-4)
+        if not np.isfinite(quantized).all() or np.any(quantized < -2147483648) or np.any(quantized > 2147483647):
+            raise ValueError(tr("Coordinate LAS d'insieme fuori intervallo: riduci l'estensione."))
+        q = quantized.astype("<i4")
         r[:, :12] = q.view(np.uint8).reshape(len(q), 12)
         r[:, psid_off:psid_off + 2] = np.full(len(q), sid, "<u2").view(np.uint8).reshape(len(q), 2)
         recs.append(r)
@@ -64,45 +68,30 @@ def las_write(path, items):
     h = bytearray(L0["header"])
     struct.pack_into("<3d", h, 131, 1e-4, 1e-4, 1e-4)
     struct.pack_into("<3d", h, 155, *of)
-    struct.pack_into("<I", h, 107, n if n < 2 ** 32 else 0)
-    struct.pack_into("<5I", h, 111, n if n < 2 ** 32 else 0, 0, 0, 0, 0)
-    struct.pack_into("<6d", h, 179, xyz[:, 0].max(), xyz[:, 0].min(), xyz[:, 1].max(), xyz[:, 1].min(),
-                     xyz[:, 2].max(), xyz[:, 2].min())
+    return_numbers = rec[:, 14] & (15 if L0["fmt"] >= 6 else 7)
+    counts = np.bincount(return_numbers, minlength=16)[1:16].astype(np.uint64)
+    legacy = n if L0["fmt"] < 6 and n < 2**32 else 0
+    struct.pack_into("<I", h, 107, legacy)
+    struct.pack_into("<5I", h, 111, *([int(c) for c in counts[:5]] if legacy else [0]*5))
+    if L0["minor"] >= 3:
+        struct.pack_into("<Q", h, 227, 0)  # no waveform packets written
+    qxyz = rec[:, :12].copy().view("<i4").reshape(-1, 3)
+    extrema = [(qxyz[:, i].max() * 1e-4 + of[i], qxyz[:, i].min() * 1e-4 + of[i]) for i in range(3)]
+    struct.pack_into("<6d", h, 179, *(v for pair in extrema for v in pair))
+    del qxyz
+    evlrs = ()
     if L0["minor"] >= 4 and len(h) >= 375:
         struct.pack_into("<Q", h, 247, n)
-        struct.pack_into("<15Q", h, 255, n, *([0] * 14))
-        struct.pack_into("<Q", h, 235, 0)                       # niente EVLR
-    with open(path, "wb") as fh:
+        struct.pack_into("<15Q", h, 255, *(int(c) for c in counts))
+        from .smg_las_crs import read_projection
+        evlrs = read_projection(L0["path"]).evlrs
+        struct.pack_into("<QI", h, 235, len(h) + rec.nbytes if evlrs else 0, len(evlrs))
+    with open(path, "xb") as fh:
         fh.write(bytes(h))
-        fh.write(rec.tobytes())
+        rec.tofile(fh)
+        for evlr in evlrs:
+            fh.write(evlr)
     return n
-
-
-def las_epsg(path):
-    """Codice EPSG dichiarato nel LAS (chiavi GeoTIFF 3072/2048 o WKT con AUTHORITY), oppure None."""
-    try:
-        with open(path, "rb") as fh:
-            b = fh.read(65536)
-        hs, = struct.unpack("<H", b[94:96])
-        nv, = struct.unpack("<I", b[100:104])
-        o = hs
-        for _ in range(nv):
-            rid, ln = struct.unpack("<HH", b[o + 18:o + 22])
-            pay = b[o + 54:o + 54 + ln]
-            if rid == 34735 and ln >= 8:
-                k = struct.unpack("<%dH" % (ln // 2), pay)
-                for j in range(4, len(k) - 3, 4):
-                    if k[j] in (3072, 2048) and k[j + 1] == 0 and k[j + 3] not in (0, 32767):
-                        return int(k[j + 3])
-            if rid in (2112, 2111):
-                import re
-                m = re.findall(r'AUTHORITY\["EPSG","(\d+)"\]', pay.decode("latin-1"))
-                if m:
-                    return int(m[-1])
-            o += 54 + ln
-    except Exception:
-        return None
-    return None
 
 
 # ----------------------------------------------------------------------------------------- parti
@@ -120,10 +109,10 @@ def part_info(group, prefix):
     root = QgsProject.instance().layerTreeRoot()
     g = root.findGroup(group)
     if g is None:
-        raise RuntimeError("Gruppo '%s' non trovato nel progetto." % group)
+        raise RuntimeError(tr("Gruppo '%s' non trovato nel progetto.") % group)
     lay = {n.layer().name(): n.layer() for n in g.findGroup("Pianta").findLayers() if n.layer() is not None}
     if "asse" not in lay or "contorno" not in lay:
-        raise RuntimeError("Il gruppo '%s' non ha asse e contorno: rigenera la parte con il plugin." % group)
+        raise RuntimeError(tr("Il gruppo '%s' non ha asse e contorno: rigenera la parte con il plugin.") % group)
     src = lay["contorno"].source().split("|")[0]
     folder = os.path.dirname(src)
     base = os.path.basename(src).replace("_speleomap.gpkg", "")
@@ -133,9 +122,13 @@ def part_info(group, prefix):
         try:
             with open(jp, encoding="utf-8") as fh:
                 meta = json.load(fh)
-        except Exception:
-            meta = {}
+        except (OSError, ValueError) as error:
+            raise RuntimeError(warn(
+                'Metadati della parte non leggibili: rigenera la parte '
+                'o verifica il file parametri.',
+                error)) from None
     axis = QgsGeometry(next(lay["asse"].getFeatures()).geometry())
+    from .smg_metrics import numeric
     stations = []
     sp = os.path.join(folder, base + "_stazioni.csv")
     if os.path.exists(sp):
@@ -144,7 +137,7 @@ def part_info(group, prefix):
             for r in csv.DictReader(fh, delimiter=";"):
                 v = {k: (x or "").replace(",", ".") for k, x in r.items()}
                 stations.append((v["stazione"], float(v["progressiva_m"]), float(v["est"]), float(v["nord"]),
-                                 float(v["quota_pavimento"])))
+                                 numeric(v["quota_pavimento"])))
     ents = []
     if "ingresso" in lay:
         for f in lay["ingresso"].getFeatures():
@@ -153,7 +146,20 @@ def part_info(group, prefix):
             name = min(stations, key=lambda t: (t[2] - p.x()) ** 2 + (t[3] - p.y()) ** 2)[0] if stations else "?"
             ents.append(dict(xy=(p.x(), p.y()), s=float(s), station=name))
     return dict(group=group, title=group[len(prefix):], axis=axis, length=axis.length(), stations=stations,
-                entrances=ents, folder=folder, base=base, las=meta.get("las_path", ""), meta=meta)
+                entrances=ents, folder=folder, base=base, las=meta.get("las_path", ""), meta=meta,
+                layer_crs=[lay[k].crs() for k in ("asse", "contorno", "ingresso") if k in lay])
+
+
+def input_paths(parts, connections, prefix, crs):
+    """Resolve all source LAS paths and existing raw geometry CRS before work."""
+    paths = []
+    for p in parts:
+        info = part_info(p["group"], prefix) if p.get("group") else None
+        if info and any(not c.isValid() or c != crs for c in info["layer_crs"]):
+            raise ValueError(tr("Il gruppo %s ha layer con CRS diverso da quello d'insieme: rigenera la parte.") % p["group"])
+        paths.append(p.get("las") or (info["las"] if info else ""))
+    paths.extend(c.get("las", "") for c in connections)
+    return paths
 
 
 # ----------------------------------------------------------------------------------------- collegamenti
@@ -170,29 +176,29 @@ def place_connection(L, conn, targets, progress=None):
     mode = conn.get("mode", "aggancia")
     rot, de, dn, dz = (float(conn.get(k) or 0.0) for k in ("rot", "de", "dn", "dz"))
     if mode == "gps":
-        return L["xyz"].copy(), "posizione GPS del telefono", (0.0, 0.0, 0.0, 0.0)
+        return L["xyz"].copy(), tr("posizione GPS del telefono"), (0.0, 0.0, 0.0, 0.0)
     if mode == "manuale":
         x, _, _ = apply_manual(L["xyz"], rot, de, dn, dz)
-        return x, "manuale: rotazione %.1f gradi, spostamento E %.2f N %.2f Z %.2f m" % (rot, de, dn, dz), (rot, de, dn, dz)
+        return x, tr("manuale: rotazione %.1f gradi, spostamento E %.2f N %.2f Z %.2f m") % (rot, de, dn, dz), (rot, de, dn, dz)
     if mode == "perno":
         from .smg_aggancio import pivot
         pv = parse_en(conn.get("perno"))
         if pv is None:
-            raise RuntimeError("%s: per 'Ruota attorno a un punto' scrivi le coordinate E N del perno nella colonna "
-                               "'Perno'." % os.path.basename(L["path"]))
+            raise RuntimeError(tr("%s: per 'Ruota attorno a un punto' scrivi le coordinate E N del perno nella colonna "
+                               "'Perno'.") % os.path.basename(L["path"]))
         x, vals = pivot(L["xyz"], pv[0], pv[1], rot, de, dn, dz)
-        return x, ("ruotata di %.1f gradi attorno al punto E %.1f N %.1f, poi spostata E %.2f N %.2f Z %.2f m "
-                   "(come posizione manuale: rotazione %.1f, E %.2f N %.2f Z %.2f)" % ((rot, pv[0], pv[1], de, dn, dz) + vals)), vals
+        return x, (tr("ruotata di %.1f gradi attorno al punto E %.1f N %.1f, poi spostata E %.2f N %.2f Z %.2f m "
+                   "(come posizione manuale: rotazione %.1f, E %.2f N %.2f Z %.2f)") % ((rot, pv[0], pv[1], de, dn, dz) + vals)), vals
     if mode == "monconi":
         from .smg_aggancio import match_stubs
         if targets is None or not len(targets):
-            raise RuntimeError("'Monconi' serve una parte gia' sistemata a cui agganciarsi (mettila prima nella tabella).")
+            raise RuntimeError(tr("'Monconi' serve una parte gia' sistemata a cui agganciarsi (mettila prima nella tabella)."))
         prior = (rot, de, dn, float(conn.get("raggio") or 25.0)) if (rot or de or dn) else None
         r = match_stubs(L["xyz"], targets, progress=progress, prior=prior)
         if r is None:
             x, _, _ = apply_manual(L["xyz"], rot, de, dn, dz)
-            return x, ("monconi: nessuna posizione con almeno due raccordi senza gallerie sovrapposte; usati i valori "
-                       "indicativi rotazione %.1f, E %.2f N %.2f Z %.2f" % (rot, de, dn, dz)), (rot, de, dn, dz)
+            return x, (tr("monconi: nessuna posizione con almeno due raccordi senza gallerie sovrapposte; usati i valori "
+                       "indicativi rotazione %.1f, E %.2f N %.2f Z %.2f") % (rot, de, dn, dz)), (rot, de, dn, dz)
         return r[0], r[2], r[1]
     from .smg_register import register_scan
     src = L["xyz"][:: max(1, len(L["xyz"]) // 300000)]
@@ -201,13 +207,13 @@ def place_connection(L, conn, targets, progress=None):
                       progress=progress)
     if r is None:
         x, _, _ = apply_manual(L["xyz"], rot, de, dn, dz)
-        return x, ("aggancio non riuscito (nessuna sovrapposizione): usati i valori indicativi rotazione %.1f, "
-                   "E %.2f N %.2f Z %.2f" % (rot, de, dn, dz)), (rot, de, dn, dz)
+        return x, (tr("aggancio non riuscito (nessuna sovrapposizione): usati i valori indicativi rotazione %.1f, "
+                   "E %.2f N %.2f Z %.2f") % (rot, de, dn, dz)), (rot, de, dn, dz)
     c = L["xyz"].mean(axis=0)
     sh = r["R"] @ c + r["t"] - c
     x = L["xyz"] @ r["R"].T + r["t"]
-    return x, ("agganciato: rotazione %.1f gradi, spostamento E %.2f N %.2f Z %.2f m, %d punti in comune "
-               "(scarto mediano %.2f m)" % (r["yaw"], sh[0], sh[1], sh[2], r["inliers"], r["median"])), \
+    return x, (tr("agganciato: rotazione %.1f gradi, spostamento E %.2f N %.2f Z %.2f m, %d punti in comune "
+               "(scarto mediano %.2f m)") % (r["yaw"], sh[0], sh[1], sh[2], r["inliers"], r["median"])), \
         (r["yaw"], float(sh[0]), float(sh[1]), float(sh[2]))
 
 
@@ -301,7 +307,7 @@ def entrance_floor(P):
         return None
     name = P["entrances"][0]["station"]
     st = [s for s in P["stations"] if s[0] == name]
-    return float(st[0][4]) if st else None
+    return st[0][4] if st else None
 
 
 def floor_near(xyz, xy, radius=5.0, cell=0.5):
@@ -470,24 +476,40 @@ def process_new_part(p, cfg, step):
     """Elabora un LAS non ancora elaborato come grotta singola (stesse impostazioni della finestra principale),
     nella sottocartella della parte; restituisce il nome del gruppo creato nel progetto."""
     from .speleomap_engine import generate
+    from .smg_util import slug
     d = dict(cfg.get("part_defaults") or {})
     title = (p.get("title") or os.path.splitext(os.path.basename(p["las"]))[0]).strip()
-    step("Elaborazione della parte %s (%s)..." % (p["label"], title))
-    out = os.path.join(cfg["out_dir"], "parti", title.replace(" ", "_").replace("'", ""))
-    params = dict(las_path=p["las"], crs=cfg["crs"], cave_name=title, location=d.get("location", ""),
+    step(tr("Elaborazione della parte %s (%s)...") % (p["label"], title))
+    out = os.path.join(cfg["out_dir"], "parti", slug(title))
+    params = dict(las_path=p["las"], crs=cfg["crs"], crs_confirmed=cfg.get("crs_confirmed") is True, grid=cfg.get("grid", True), cave_name=title, location=d.get("location", ""),
                   authors=d.get("authors", ""), survey_date=d.get("survey_date", ""), station_step=2.0, section_step=5.0,
                   section_thickness=0.10, profile_halfwidth=0.30, out_dir=out, axis_layer=p.get("axis_layer"),
                   entrance_station=("" if parse_en(p.get("entrance")) else (p.get("entrance") or "").strip()),
                   entrance_latlon=None, entrance_alt=None, group=d.get("group", ""), logo=d.get("logo", ""),
-                  drafter=d.get("drafter", ""), instruments=d.get("instruments", "Scansione LiDAR"), grade=d.get("grade", ""),
+                  drafter=d.get("drafter", ""), instruments=d.get("instruments", "Scansione LiDAR"), grade="n.d.",
                   oggetto="Pianta - Profilo longitudinale - Sezioni",
-                  terrain=dict(enable=True, basemap=d.get("basemap", "esri"), dem="auto", dem_file="", catasto=False,
+                  terrain=dict(enable=True, allow_online=cfg.get("allow_online") is True, basemap=d.get("basemap", "esri"), dem="auto", dem_file="", catasto=False,
                                buffer=30, profile_line=True, align=False, lidar_path=""),
                   entrance_style=None, viewer3d=False, viewer_points=1000000,
                   survey_type=p.get("kind") or "grotta", gallery_below=2.5, gallery_layer=None, access_layer=None,
                   access_quota=None, shift_mode="none", known_point=None, shift_dx=0, shift_dy=0, shift_rot=0)
-    generate(params, progress=lambda m: step("Parte %s: %s" % (p["label"], m)))
+    generate(params, progress=lambda m: step(tr("Parte %s: %s") % (p["label"], m)))
     return cfg["prefix"] + title
+
+
+def _finish_temporary_las(path, result, diagnostics):
+    """Keep the cleanup outcome consistent with the physical generated file."""
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        result.pop("las", None)
+    except OSError as error:
+        warn(
+            'LAS temporaneo non eliminato: il file è rimasto nella '
+            'cartella risultati.',
+            error, diagnostics=diagnostics)
+    else:
+        result.pop("las", None)
 
 
 # ----------------------------------------------------------------------------------------- tutto
@@ -495,19 +517,23 @@ def build_all(cfg, progress=None):
     """cfg: name, out_dir, crs, prefix, parts=[dict(group, label, title, las)],
     connections=[dict(las, label, mode, rot, de, dn, dz, raggio)], pdf, las, viewer3d, meta (cartiglio)."""
     from .smg_union import build_union
+    from .smg_util import slug
     from . import smg_export_3d as X
     step = progress or (lambda m: None)
+    diagnostics = []
     name, out_dir, crs = cfg["name"], cfg["out_dir"], cfg["crs"]
-    os.makedirs(out_dir, exist_ok=True)
-    safe = name.replace(" ", "_").replace("'", "")
-    # controllo del sistema di riferimento dichiarato nei LAS
-    want = crs.postgisSrid()
-    for q in list(cfg["parts"]) + list(cfg.get("connections") or []):
-        e = las_epsg(q["las"]) if q.get("las") and os.path.exists(q["las"]) else None
-        if e and want and e != want and not cfg.get("crs_confirmed"):
-            raise RuntimeError("Il file %s e' in EPSG:%d ma il rilievo d'insieme e' impostato su %s: scegli EPSG:%d "
-                               "come sistema di riferimento." % (os.path.basename(q["las"]), e, crs.authid(), e))
+    from .smg_crs_guard import validate_inputs
+    paths = input_paths(cfg["parts"], cfg.get("connections") or [], cfg["prefix"], crs)
+    crs_notes = validate_inputs(paths, crs, confirmed=cfg.get("crs_confirmed") is True)
+    from .smg_las_header import read_las_header, check_raw_budget
+    check_raw_budget(read_las_header(p) for p in paths)
+    from .smg_output_security import prepare_run_directory
+    out_dir = prepare_run_directory(out_dir)
+    cfg = dict(cfg, out_dir=out_dir)
+    safe = slug(name)
     report = ["Rilievo d'insieme '%s' - SpeleoMap Generator - %s" % (name, datetime.date.today().strftime("%d/%m/%Y")), ""]
+    report.extend(["CRS %s confermato dall'operatore; nessuna riproiezione." % crs.authid()]
+                  + ["Metadati CRS mancanti: %s" % note for note in crs_notes] + [""])
     parts, lasd, part_how = [], [], []
     for p in cfg["parts"]:
         how = "posizione definitiva"
@@ -516,24 +542,24 @@ def build_all(cfg, progress=None):
             if mode in ("aggancia", "monconi") and not lasd:
                 mode = "manuale"                     # la prima parte non ha a cosa agganciarsi
             if mode in ("aggancia", "manuale", "monconi", "perno"):
-                step("Posizione della parte %s..." % p["label"])
+                step(tr("Posizione della parte %s...") % p["label"])
                 L0 = las_read(p["las"])
                 tg = np.vstack([L["xyz"][:: max(1, len(L["xyz"]) // 800000)] for L in lasd]) if lasd else None
                 x, how, _ = place_connection(L0, dict(p, mode=mode), tg, progress=step)
                 title = (p.get("title") or os.path.splitext(os.path.basename(p["las"]))[0]).strip()
-                d = os.path.join(out_dir, "parti", title.replace(" ", "_").replace("'", ""))
+                d = os.path.join(out_dir, "parti", slug(title))
                 os.makedirs(d, exist_ok=True)
-                pl = os.path.join(d, title.replace(" ", "_").replace("'", "") + "_posizionato.las")
+                pl = os.path.join(d, slug(title) + "_posizionato.las")
                 las_write(pl, [(L0, x, 0)])
                 p = dict(p, las=pl)
             else:
-                how = "posizione GPS del telefono"
+                how = tr("posizione GPS del telefono")
             p = dict(p, group=process_new_part(p, cfg, step))
         info = part_info(p["group"], cfg["prefix"])
         info.update(label=p["label"], title=p.get("title") or info["title"], las=p.get("las") or info["las"])
         if not info["las"] or not os.path.exists(info["las"]):
-            raise RuntimeError("Manca il file LAS della parte %s (%s): indicalo nella tabella." % (info["label"], info["title"]))
-        step("Lettura del LAS della parte %s..." % info["label"])
+            raise RuntimeError(tr("Manca il file LAS della parte %s (%s): indicalo nella tabella.") % (info["label"], info["title"]))
+        step(tr("Lettura del LAS della parte %s...") % info["label"])
         lasd.append(las_read(info["las"]))
         parts.append(info)
         part_how.append(how)
@@ -564,8 +590,8 @@ def build_all(cfg, progress=None):
         zin = {P["label"].upper(): plan[i]["z"] for i, P in enumerate(parts) if P["label"].upper() in lv}
         bad = [k for k in lv if zin.get(k) is None]
         if bad:
-            raise RuntimeError("Ingressi allo stesso piano: per le parti %s manca un ingresso riconosciuto (indicalo "
-                               "come stazione o coordinate E N)." % ", ".join(bad))
+            raise RuntimeError(tr("Ingressi allo stesso piano: per le parti %s manca un ingresso riconosciuto (indicalo "
+                               "come stazione o coordinate E N).") % ", ".join(bad))
         zref = cfg.get("level_z")
         zref = float(zref) if zref not in (None, "") else float(np.median(list(zin.values())))
         for i, P in enumerate(parts):
@@ -576,14 +602,14 @@ def build_all(cfg, progress=None):
         pl_ = plan[i]
         if abs(pl_["dz"]) < 0.03 and pl_["est"] == pl_["cur"] and pl_.get("axis") is None:
             continue
-        step("Parte %s: ingresso %s%s, rielaborazione..." % (P["label"], pl_["est"],
+        step(tr("Parte %s: ingresso %s%s, rielaborazione...") % (P["label"], pl_["est"],
                                                            (", quota %+.2f m" % pl_["dz"]) if abs(pl_["dz"]) >= 0.03 else ""))
         L0 = lasd[i]
         pl = P["las"]
         if abs(pl_["dz"]) >= 0.03:
-            d = os.path.join(out_dir, "parti", P["title"].replace(" ", "_").replace("'", ""))
+            d = os.path.join(out_dir, "parti", slug(P["title"]))
             os.makedirs(d, exist_ok=True)
-            pl = os.path.join(d, P["title"].replace(" ", "_").replace("'", "") + "_quota_ingresso.las")
+            pl = os.path.join(d, slug(P["title"]) + "_quota_ingresso.las")
             las_write(pl, [(L0, L0["xyz"] + np.array([0.0, 0.0, pl_["dz"]]), 0)])
         q = dict(pl_["src"], las=pl, title=P["title"], group="", entrance=pl_["est"] or "",
                  kind=pl_["src"].get("kind") or P["meta"].get("survey_type") or "grotta",
@@ -597,7 +623,7 @@ def build_all(cfg, progress=None):
     # collegamenti
     conns = []
     for k, c in enumerate(cfg.get("connections") or []):
-        step("Collegamento %d: %s..." % (k + 1, os.path.basename(c["las"])))
+        step(tr("Collegamento %d: %s...") % (k + 1, os.path.basename(c["las"])))
         L = las_read(c["las"])
         x, how, vals = place_connection(L, c, targets, progress=step)
         conns.append(dict(c, L=L, xyz=x, how=how, vals=vals))
@@ -607,10 +633,10 @@ def build_all(cfg, progress=None):
     for j, c in enumerate(conns):
         report.append("  %d = %s: %s - %s" % (len(parts) + j, c.get("label") or "collegamento",
                                              os.path.basename(c["las"]), c["how"]))
-    res = dict(connections=[dict(las=c["las"], how=c["how"], vals=c["vals"]) for c in conns])
+    res = dict(out_dir=out_dir, connections=[dict(las=c["las"], how=c["how"], vals=c["vals"]) for c in conns])
     las_out = os.path.join(out_dir, safe + "_tutte_le_scansioni.las")
     if cfg.get("las", True) or cfg.get("viewer3d", True):
-        step("Scrittura del LAS d'insieme...")
+        step(tr("Scrittura del LAS d'insieme..."))
         items = [(L, L["xyz"], i) for i, L in enumerate(lasd)] + [(c["L"], c["xyz"], len(lasd) + j) for j, c in enumerate(conns)]
         npt = las_write(las_out, items)
         res["las"] = las_out
@@ -635,34 +661,37 @@ def build_all(cfg, progress=None):
             extras = [dict(layer=l, legend=l.name()) for l in L2]
     res["keep"] = [e["layer"] for e in extras]
     if cfg.get("pdf", True):
-        step("Tavole PDF d'insieme...")
+        step(tr("Tavole PDF d'insieme..."))
         info = list(cfg.get("info_extra") or [])
         if conns:
             info.append("Collegamenti: " + "; ".join("%s (%s)" % (c.get("label") or os.path.basename(c["las"]),
                                                                    c["how"].split(":")[0]) for c in conns))
         u = build_union([dict(label=P["label"], title=P["title"], group=P["group"], length=P["length"]) for P in parts],
                         name, out_dir, crs, info_extra=info, meta=cfg.get("meta"),
-                        layout_name="%s%s" % (cfg["prefix"], name), extras=extras)
+                        layout_name="%s%s" % (cfg["prefix"], name), extras=extras, grid=cfg.get("grid", True), allow_online=cfg.get("allow_online") is True, diagnostics=diagnostics)
         res["pdf"] = u["pdf"]
         res["keep"] += u.get("keep", [])
         if cfg.get("qgz", True):
-            step("Progetto QGIS esportabile...")
+            step(tr("Progetto QGIS esportabile..."))
             try:
                 from .smg_qgz import export_project
                 res["qgz"] = export_project(out_dir, safe, name, crs, groups=[P["group"] for P in parts],
-                                            layouts=[u["layout"]], extra_layers=res["keep"], progress=step)
+                                            layouts=[u["layout"]], extra_layers=res["keep"], progress=step, allow_online=cfg.get("allow_online") is True)
             except Exception as e:
-                step("Progetto QGIS non creato (%s)" % e)
+                step(warn(
+                    'Progetto QGIS non creato: controlla il registro e gli '
+                    'export.',
+                    e, diagnostics=diagnostics))
     if cfg.get("viewer3d", True):
-        step("Percorso calpestabile e vista 3D...")
+        step(tr("Percorso calpestabile e vista 3D..."))
         xyz, rgb, n = X.read_las_sample(las_out, 4000000)
         pts, groups = tour_points(parts)
         tour, tbreaks = X.walk_tour(xyz, pts, groups=groups)
         if not tour:
-            raise RuntimeError("Percorso 3D non calcolabile: controlla che le parti e i collegamenti si tocchino.")
+            raise RuntimeError(tr("Percorso 3D non calcolabile: controlla che le parti e i collegamenti si tocchino."))
         st, ents = [], []
         for P in parts:
-            st += [["%s-%s" % (P["label"], s[0]), 0.0, s[2], s[3], s[4]] for s in P["stations"]]
+            st += [["%s-%s" % (P["label"], s[0]), 0.0, s[2], s[3], s[4]] for s in P["stations"] if s[4] is not None]
             ents += ["%s-%s" % (P["label"], e["station"]) for e in P["entrances"]]
         if tour:
             T = np.array([[a[1], a[2], a[4]] for a in tour])
@@ -676,9 +705,7 @@ def build_all(cfg, progress=None):
         res["viewer3d"] = html
         res["tour_length"] = tour[-1][0] if tour else 0.0
         if not cfg.get("las", True):
-            try:
-                os.remove(las_out)
-            except Exception:
-                pass
-    res["report"] = report
+            _finish_temporary_las(las_out, res, diagnostics)
+    res["warnings"] = diagnostics
+    res["report"] = report + diagnostics
     return res

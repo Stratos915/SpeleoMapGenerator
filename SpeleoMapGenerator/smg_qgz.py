@@ -10,10 +10,12 @@ ritocca e riesporta PDF, DXF o immagini senza rifare il rilievo.
 - immagini delle tavole (logo) fuori dalla cartella vengono copiate accanto al progetto;
 - i servizi web (ortofoto, OSM, catasto WMS) restano collegamenti: servono Internet per vederli.
 Il progetto aperto in QGIS non viene toccato."""
+from .smg_i18n import tr
+from .smg_diagnostics import warn
 
 import os
 import re
-import shutil
+from .smg_output_security import copy_local_asset
 
 
 def _slug(s):
@@ -22,7 +24,7 @@ def _slug(s):
 
 def _inside(path, folder):
     try:
-        return os.path.commonpath([os.path.abspath(path), os.path.abspath(folder)]) == os.path.abspath(folder)
+        return os.path.commonpath([os.path.realpath(path), os.path.realpath(folder)]) == os.path.realpath(folder)
     except ValueError:
         return False
 
@@ -42,7 +44,7 @@ def _file_of(layer):
     return p if os.path.exists(p) else None
 
 
-def _copy_layer(lyr, out_dir, base, extra_gpkg, used, step):
+def _copy_layer(lyr, out_dir, base, extra_gpkg, used, step, copied):
     """Copia indipendente del layer per il nuovo progetto, con lo stesso id (le tavole lo ritrovano)."""
     from qgis.core import QgsVectorLayer, QgsVectorFileWriter, QgsProject, QgsRasterLayer, QgsMapLayerType
     if lyr.type() == QgsMapLayerType.VectorLayer and lyr.providerType() == "memory":
@@ -59,7 +61,7 @@ def _copy_layer(lyr, out_dir, base, extra_gpkg, used, step):
                                   else QgsVectorFileWriter.CreateOrOverwriteFile)
         err = QgsVectorFileWriter.writeAsVectorFormatV3(lyr, extra_gpkg, QgsProject.instance().transformContext(), o)
         if err[0] != QgsVectorFileWriter.NoError:
-            step("Progetto QGIS: layer '%s' non salvato (%s)" % (lyr.name(), err[1]))
+            step(tr("Progetto QGIS: layer '%s' non salvato (%s)") % (lyr.name(), err[1]))
             return None
         new = QgsVectorLayer("%s|layername=%s" % (extra_gpkg, name), lyr.name(), "ogr")
         _copy_style(lyr, new)
@@ -67,24 +69,26 @@ def _copy_layer(lyr, out_dir, base, extra_gpkg, used, step):
         f = _file_of(lyr)
         if f and not _inside(f, out_dir):
             # file fuori dalla cartella dei risultati (es. un DEM locale): si copia dentro
-            dd = os.path.join(out_dir, "dati_progetto")
-            os.makedirs(dd, exist_ok=True)
-            dst = os.path.join(dd, os.path.basename(f))
-            if not os.path.exists(dst):
-                shutil.copy2(f, dst)
-            src = lyr.source().replace(f, dst)
+            dst = copy_local_asset(f, out_dir, copied)
+            src = lyr.source().replace(f, dst, 1)
             new = (QgsRasterLayer(src, lyr.name(), lyr.providerType()) if lyr.type() == QgsMapLayerType.RasterLayer
                    else QgsVectorLayer(src, lyr.name(), lyr.providerType()))
             _copy_style(lyr, new)
         else:
             new = lyr.clone()
     if new is None or not new.isValid():
-        step("Progetto QGIS: layer '%s' non copiato" % lyr.name())
+        step(tr("Progetto QGIS: layer '%s' non copiato") % lyr.name())
         return None
     try:
         new.setId(lyr.id())
-    except Exception:
-        pass
+        if new.id() != lyr.id():
+            raise RuntimeError("Layer ID mismatch")
+    except Exception as error:
+        message = warn(
+            'Progetto QGIS non creato: impossibile preservare il '
+            'collegamento del layer alle tavole.',
+            error)
+        raise RuntimeError(message) from None
     return new
 
 
@@ -103,7 +107,7 @@ def _copy_tree(src_grp, dst_grp, new_layers):
                 n.setItemVisibilityChecked(ch.itemVisibilityChecked())
 
 
-def export_project(out_dir, base, title, crs, groups=(), layouts=(), extra_layers=(), progress=None):
+def export_project(out_dir, base, title, crs, groups=(), layouts=(), extra_layers=(), progress=None, allow_online=False):
     """Scrive <out_dir>/<base>.qgz con i gruppi di layer 'groups' (nomi nel progetto aperto), i layer in piu'
     'extra_layers' (usati dalle tavole ma fuori dai gruppi) e le tavole 'layouts' (nomi). Restituisce il percorso."""
     from qgis.core import (QgsProject, QgsPrintLayout, QgsReadWriteContext, QgsLayoutItemPicture, Qgis,
@@ -139,14 +143,14 @@ def export_project(out_dir, base, title, crs, groups=(), layouts=(), extra_layer
         proj.setFilePathStorage(Qgis.FilePathType.Relative)
     except Exception:
         proj.writeEntry("Paths", "/Absolute", False)
-    if os.path.exists(extra_gpkg):
-        try:
-            os.remove(extra_gpkg)
-        except OSError:
-            pass
-    used, new_layers = set(), {}
+    if os.path.lexists(extra_gpkg) or os.path.lexists(path):
+        raise FileExistsError(tr("Esiste gia' un progetto esportato nella cartella."))
+    used, new_layers, copied = set(), {}, {}
     for lid, l in want.items():
-        nl = _copy_layer(l, out_dir, base, extra_gpkg, used, step)
+        if allow_online is not True and (l.providerType().lower() in ("wms", "wfs", "arcgismapserver", "arcgisfeatureserver") or any(token in l.source().lower() for token in ("http://", "https://", "/vsicurl/"))):
+            step(tr("Progetto QGIS: layer remoto escluso (modalita' locale)."))
+            continue
+        nl = _copy_layer(l, out_dir, base, extra_gpkg, used, step, copied)
         if nl is not None:
             new_layers[lid] = nl
             proj.addMapLayer(nl, False)
@@ -176,12 +180,10 @@ def export_project(out_dir, base, title, crs, groups=(), layouts=(), extra_layer
             if isinstance(it, QgsLayoutItemPicture):
                 p = it.picturePath()
                 if p and os.path.exists(p) and not _inside(p, out_dir):
-                    dst = os.path.join(out_dir, "%s_%s" % (base, os.path.basename(p)))
-                    if not os.path.exists(dst):
-                        shutil.copy2(p, dst)
+                    dst = copy_local_asset(p, out_dir, copied)
                     it.setPicturePath(dst)
         proj.layoutManager().addLayout(nl)
     if not proj.write(path):
-        raise RuntimeError("Progetto QGIS non scritto: %s" % proj.error())
-    step("Progetto QGIS salvato: %s (%d layer, %d tavole)" % (os.path.basename(path), len(new_layers), len(lays)))
+        raise RuntimeError(tr("Progetto QGIS non scritto: %s") % proj.error())
+    step(tr("Progetto QGIS salvato: %s (%d layer, %d tavole)") % (os.path.basename(path), len(new_layers), len(lays)))
     return path

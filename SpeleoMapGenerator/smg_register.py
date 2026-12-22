@@ -7,6 +7,7 @@ elaborate. Solo rotazione attorno alla verticale + traslazione (le scansioni del
 2. affinamento dei candidati migliori punto-piano (ICP) anche in quota;
 3. vince il candidato con piu' punti a meno di 20 cm dalle parti.
 """
+from .smg_i18n import tr
 import numpy as np
 
 
@@ -131,7 +132,7 @@ def register_scan(src, tgt, yaw_step=5.0, cell=0.5, top=8, max_shift=30.0, progr
     best = None
     for k, (score, yaw, dx, dy, dz) in enumerate(cands[:top]):
         if progress:
-            progress("Aggancio: affinamento %d di %d (rotazione %.0f gradi)" % (k + 1, top, yaw))
+            progress(tr("Aggancio: affinamento %d di %d (rotazione %.0f gradi)") % (k + 1, top, yaw))
         y2, t2, inl, med = icp_yaw(a, na, b0, yaw, [dx, dy, dz], it=40, maxd=1.5)
         y2, t2, inl, med = icp_yaw(a, na, b0, y2, t2, it=25, maxd=0.5)
         sc2 = floor_score(FT, tx0, ty0, cell, b0 @ yaw_matrix(y2).T + t2)[0]

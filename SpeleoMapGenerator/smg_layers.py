@@ -9,7 +9,7 @@ import unicodedata
 import numpy as np
 
 from qgis.core import (
-    Qgis, QgsProject, QgsVectorLayer, QgsFeature, QgsGeometry, QgsPointXY, QgsRectangle, QgsField,
+    Qgis, QgsWkbTypes, QgsProject, QgsVectorLayer, QgsFeature, QgsGeometry, QgsPointXY, QgsRectangle, QgsField,
     QgsCoordinateReferenceSystem, QgsCoordinateTransformContext, QgsVectorFileWriter,
     QgsMarkerSymbol, QgsLineSymbol, QgsFillSymbol, QgsSingleSymbolRenderer,
     QgsPalLayerSettings, QgsTextFormat, QgsTextBufferSettings, QgsVectorLayerSimpleLabeling,
@@ -38,6 +38,9 @@ def add_rows(vl, rows):
     feats = []
     for geom, attrs in rows:
         f = QgsFeature(vl.fields())
+        if QgsWkbTypes.isMultiType(vl.wkbType()) and not geom.isMultipart():
+            geom = QgsGeometry(geom)
+            geom.convertToMultiType()
         f.setGeometry(geom)
         if attrs:
             f.setAttributes(list(attrs))

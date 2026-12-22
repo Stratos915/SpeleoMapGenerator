@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """SpeleoMap Generator - Utilita' comuni (log, nomi file)."""
+from .smg_i18n import tr
 import os
 import math
 import struct
@@ -50,15 +51,15 @@ def parse_latlon(text):
                 v = -v
             vals["lat" if h in ("N", "S") else "lon"] = v
         if "lat" not in vals or "lon" not in vals:
-            raise ValueError("servono una latitudine (N/S) e una longitudine (E/O)")
+            raise ValueError(tr("servono una latitudine (N/S) e una longitudine (E/O)"))
         lat, lon = vals["lat"], vals["lon"]
     else:
         toks = [x for x in re.split(r"[;\s]+|,\s+", t) if x]
         if len(toks) == 1 and toks[0].count(",") == 1:
             toks = toks[0].split(",")
         if len(toks) != 2:
-            raise ValueError("formato non riconosciuto")
+            raise ValueError(tr("formato non riconosciuto"))
         lat, lon = [float(x.replace(",", ".")) for x in toks]
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-        raise ValueError("valori fuori scala (latitudine prima, longitudine dopo)")
+        raise ValueError(tr("valori fuori scala (latitudine prima, longitudine dopo)"))
     return lat, lon

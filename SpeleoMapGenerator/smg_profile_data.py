@@ -2,6 +2,7 @@
 """SpeleoMap Generator - PROFILO LONGITUDINALE: dati campionati lungo l'asse."""
 import csv
 import numpy as np
+from .smg_metrics import chainages, numeric
 
 
 def profile_samples(s_all, o_all, z, length, step=0.5, half_width=0.75, thickness=0.30,
@@ -14,12 +15,10 @@ def profile_samples(s_all, o_all, z, length, step=0.5, half_width=0.75, thicknes
     order = np.argsort(s_all)
     ss, oo, zz = s_all[order], o_all[order], z[order]
     out = []
-    n = int(np.floor(length / step)) + 1
-    for i in range(n):
-        s0 = i * step
+    for s0 in chainages(length, step):
         a = np.searchsorted(ss, s0 - thickness / 2.0)
-        b = np.searchsorted(ss, s0 + thickness / 2.0)
-        row = dict(chainage=round(s0, 2), z_floor=None, z_roof=None, z_center=None, width=None, height=None, n_points=int(b - a),
+        b = np.searchsorted(ss, s0 + thickness / 2.0, side="right")
+        row = dict(chainage=s0, z_floor=None, z_roof=None, z_center=None, width=None, height=None, n_points=int(b - a),
                    left=None, right=None)
         if b - a >= min_count:
             o_sl, z_sl = oo[a:b], zz[a:b]
@@ -41,17 +40,45 @@ def profile_samples(s_all, o_all, z, length, step=0.5, half_width=0.75, thicknes
 
 
 def value_at(samples, s, key):
-    """Valore interpolato del campo 'key' alla progressiva s (ignora i campioni vuoti)."""
-    pts = [(r["chainage"], r[key]) for r in samples if r[key] is not None]
-    if not pts:
+    """Interpolate only between adjacent valid samples; never bridge/extrapolate."""
+    s = numeric(s)
+    if s is None or not samples:
         return None
-    xs = np.array([p[0] for p in pts])
-    ys = np.array([p[1] for p in pts])
-    if s <= xs[0]:
-        return float(ys[0])
-    if s >= xs[-1]:
-        return float(ys[-1])
-    return round(float(np.interp(s, xs, ys)), 2)
+    lo, hi = 0, len(samples)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if samples[mid]["chainage"] < s:
+            lo = mid + 1
+        else:
+            hi = mid
+    # Compare both neighbors for floating point equality, without rounding chainage.
+    for i in (lo, lo - 1):
+        if 0 <= i < len(samples) and abs(samples[i]["chainage"] - s) <= 1e-9:
+            return numeric(samples[i].get(key))
+    if lo == 0 or lo == len(samples):
+        return None
+    a, b = samples[lo - 1], samples[lo]
+    va, vb = numeric(a.get(key)), numeric(b.get(key))
+    if va is None or vb is None:
+        return None
+    return va + (vb - va) * (s - a["chainage"]) / (b["chainage"] - a["chainage"])
+
+
+
+def profile_lines(samples, key):
+    """Contiguous segments from the same estimates used by metric summaries."""
+    out, current = [], []
+    for r in samples:
+        v = numeric(r.get(key))
+        if v is None:
+            if len(current) > 1:
+                out.append(current)
+            current = []
+        else:
+            current.append((r["chainage"], v))
+    if len(current) > 1:
+        out.append(current)
+    return out
 
 
 def write_profile_csv(path, samples):
@@ -60,4 +87,4 @@ def write_profile_csv(path, samples):
         w = csv.writer(fh, delimiter=";")
         w.writerow(keys)
         for r in samples:
-            w.writerow(["" if r[k] is None else str(r[k]).replace(".", ",") for k in keys])
+            w.writerow(["" if r[k] is None else (("%.6f" % r[k]).rstrip("0").rstrip(".") if k == "chainage" else str(r[k])).replace(".", ",") for k in keys])

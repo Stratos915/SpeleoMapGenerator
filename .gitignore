@@ -2,3 +2,7 @@ __pycache__/
 *.pyc
 .DS_Store
 *.bak*
+
+# Distribution assets belong to GitHub Releases, not the source tree.
+/dist/
+*.zip

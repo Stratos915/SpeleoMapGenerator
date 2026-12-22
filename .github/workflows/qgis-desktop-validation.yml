@@ -1,0 +1,66 @@
+name: QGIS desktop validation (candidate 1.2.4)
+on:
+  push:
+    branches:
+      - release/qgis-repository-preparation
+    paths:
+      - '.github/workflows/qgis-desktop-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      QGIS_IMAGE: qgis/qgis@sha256:a21c733ec2d8c2b97257baebc95b441481bc595747d7015e15de7623b0e0ed45
+      CANDIDATE_SHA: 85221df7d5292f0d02e248fbb3c8bbf8c696276004d5ce54c360de678864bc8e
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Rebuild exact candidate and verify checksum
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/smg-desktop/home"
+          python3 scripts/build_candidate.py "$RUNNER_TEMP/smg-desktop/candidate.zip"
+          printf '%s  %s\n' "$CANDIDATE_SHA" "$RUNNER_TEMP/smg-desktop/candidate.zip" | sha256sum --check
+          python3 -m unittest discover -s tests -p test_desktop_profile_guard.py -v
+      - name: Prepare disposable Linux display and official QGIS image
+        shell: bash
+        run: |
+          if ! command -v xvfb-run >/dev/null || ! command -v xauth >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth
+          fi
+          docker pull "$QGIS_IMAGE"
+      - name: Actual desktop QGIS native plugin installer and synthetic exports
+        shell: bash
+        run: |
+          # Use a private, authenticated Xvfb display. The QGIS container has
+          # no network, no CI credentials, read-only source and disposable output.
+          timeout --kill-after=10 120 xvfb-run -a -s '-screen 0 1280x900x24 -nolisten tcp' \
+            bash -c '
+              docker run --rm --network none --hostname "$(hostname)" \
+                --user "$(id -u):$(id -g)" \
+                --env DISPLAY --env XAUTHORITY=/work/xauth \
+                --env HOME=/work/home --env LIBGL_ALWAYS_SOFTWARE=1 \
+                --env QT_QPA_PLATFORM=xcb \
+                --volume /tmp/.X11-unix:/tmp/.X11-unix:ro \
+                --volume "$XAUTHORITY:/work/xauth:ro" \
+                --volume "$GITHUB_WORKSPACE:/src:ro" \
+                --volume "$RUNNER_TEMP/smg-desktop:/work" \
+                --entrypoint /bin/bash "$QGIS_IMAGE" -c \
+                "bash /src/scripts/run_desktop_validation.sh \$(command -v qgis) /work/candidate.zip $CANDIDATE_SHA /work"
+            '
+      - name: Review result and log if necessary
+        if: always()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for report in "$RUNNER_TEMP"/smg-desktop/SMG_test_*/desktop_result.json; do
+            cat "$report"; echo
+          done
+          for log in "$RUNNER_TEMP"/smg-desktop/SMG_test_*/desktop.log; do
+            tail -80 "$log"
+          done

@@ -6,6 +6,8 @@ Ogni parte e' un gruppo 'SpeleoMap ... - <nome>' del progetto (generato dal plug
   2.. profilo e sezioni di ogni parte
   ul. inquadramento d'insieme (se una parte ha il contesto terreno)
 """
+from .smg_i18n import tr
+from .smg_diagnostics import warn
 import datetime
 import os
 
@@ -14,12 +16,14 @@ from qgis.core import (Qgis, QgsProject, QgsPrintLayout, QgsLayoutItemPage, QgsL
 
 from .smg_layers import mem_layer, add_rows, style_marker, label
 from .smg_layout import add_page
+from .smg_version import VERSION
+from .smg_util import slug
 
 
 def _group_layers(root, gname):
     g = root.findGroup(gname)
     if g is None:
-        raise RuntimeError("Gruppo '%s' non trovato nel progetto: genera prima la parte con il plugin." % gname)
+        raise RuntimeError(tr("Gruppo '%s' non trovato nel progetto: genera prima la parte con il plugin.") % gname)
     out = {}
     for sg in g.children():
         sub = sg.name() if not hasattr(sg, "layer") else ""
@@ -44,7 +48,7 @@ def _relabel_entrances(lyr, prefix, crs, name):
     return m
 
 
-def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_name=None, extras=None):
+def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_name=None, extras=None, grid=True, allow_online=False, diagnostics=None):
     """parts: [dict(label='A', title='Rodini', group='SpeleoMap DEV - Rodini', length=..., entr_z=[...])].
     extras: elementi di riferimento esterni alle grotte (sentieri, tetti...): [dict(layer=QgsVectorLayer, legend='...')],
     disegnati sotto le grotte nella pianta d'insieme e nell'inquadramento."""
@@ -77,11 +81,11 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
     tot = sum(p.get("length") or 0 for p in P)
     n_tav = 1 + 2 * len(P) + (1 if any("Contesto terreno" in p["L"] for p in P) else 0)
     info_lines = (info_extra or [])[:]
-    info_lines.append("Parti: " + "; ".join("%s = %s (sviluppo %.1f m)" % (p["label"], p["title"], p.get("length") or 0) for p in P))
-    info_lines.append("Sviluppo totale rilevato: %.1f m" % tot +
+    info_lines.append("Parti: " + "; ".join("%s = %s (asse in pianta %.1f m)" % (p["label"], p["title"], p.get("length") or 0) for p in P))
+    info_lines.append("Somma assi in pianta (non sviluppo 3D): %.1f m" % tot +
                       ("  -  " + "; ".join("distanza %s-%s: %.0f m" % g for g in gaps) if gaps else ""))
     info_lines.append("Sistema di riferimento: %s %s" % (crs.authid(), crs.description()))
-    info_lines.append("QGIS %s / SpeleoMap Generator - unione - %s" % (Qgis.version().split("-")[0], datetime.date.today().strftime("%d/%m/%Y")))
+    info_lines.append("QGIS %s / SpeleoMap Generator %s - unione - %s" % (Qgis.version().split("-")[0], VERSION, datetime.date.today().strftime("%d/%m/%Y")))
     info = "\n".join(info_lines)
     meta = dict(meta or {})
     meta.setdefault("group", "Gruppo speleologico")
@@ -123,13 +127,13 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
             "Le parti non si sovrappongono: la posizione reciproca viene dalla georeferenziazione di ciascun rilievo "
             "(GPS del telefono, incertezza di alcuni metri). Nord di reticolo (%s)." % crs.authid())
     add_page(layout, 0, crs, plan_layers, ext, None, name, "PIANTA D'INSIEME", info, note,
-             grid=True, north=True, meta=dict(meta, tav="1 di %d" % n_tav), legend=leg)
+             grid=grid, north=True, meta=dict(meta, tav="1 di %d" % n_tav), legend=leg)
 
     # ---- profilo e sezioni di ogni parte
     idx = 1
     for p in P:
         pr = p["L"]["Profilo longitudinale (coord. locali)"]
-        lay = [pr.get(k) for k in ("profilo_stazioni_lab", "profilo_stazioni", "profilo_terreno", "profilo_sezione",
+        lay = [pr.get(k) for k in ("profilo_stazioni_lab", "profilo_stazioni", "profilo_terreno", "profilo_pavimento", "profilo_volta", "profilo_sezione",
                                     "profilo_contorno", "profilo_proiezione")]
         lay = [l for l in lay if l is not None]
         e = QgsRectangle(pr["profilo_proiezione"].extent())
@@ -141,16 +145,16 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
               (pr["profilo_stazioni"], "Stazioni e sezioni")]
         if pr.get("profilo_terreno") is not None:
             lg.append((pr["profilo_terreno"], "Superficie del terreno (DEM)"))
-        add_page(layout, idx, crs, lay, e, None, name, "PROFILO LONGITUDINALE - %s (%s)" % (p["label"], p["title"]), info,
+        add_page(layout, idx, pr["profilo_proiezione"].crs(), lay, e, None, name, "PROFILO LONGITUDINALE - %s (%s)" % (p["label"], p["title"]), info,
                  "Parte %s - %s. Ascisse: progressiva lungo l'asse della parte (m). Ordinate: quota (m).\n"
                  "Scala orizzontale = scala verticale." % (p["label"], p["title"]),
-                 grid=True, north=False, meta=dict(meta, tav="%d di %d" % (idx + 1, n_tav)), legend=lg)
+                 grid=grid, north=False, meta=dict(meta, tav="%d di %d" % (idx + 1, n_tav)), legend=lg)
         idx += 1
         se = p["L"]["Sezioni (coord. locali)"]
         lay = [se.get(k) for k in ("sezioni_etichette", "sezioni_asse", "sezioni_punti", "sezioni_profilo")]
         e = QgsRectangle(se["sezioni_punti"].extent())
         e.combineExtentWith(se["sezioni_etichette"].extent())
-        add_page(layout, idx, crs, [l for l in lay if l is not None], e, None, name,
+        add_page(layout, idx, se["sezioni_punti"].crs(), [l for l in lay if l is not None], e, None, name,
                  "SEZIONI TRASVERSALI - %s (%s)" % (p["label"], p["title"]), info,
                  "Parte %s - %s. Viste nel verso della progressiva della parte." % (p["label"], p["title"]),
                  grid=False, north=False, meta=dict(meta, tav="%d di %d" % (idx + 1, n_tav)),
@@ -160,7 +164,10 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
     # ---- inquadramento d'insieme
     tp = next((p for p in P if "Contesto terreno" in p["L"]), None)
     if tp is not None:
-        T = tp["L"]["Contesto terreno"]
+        T = dict(tp["L"]["Contesto terreno"])
+        if allow_online is not True:
+            T.pop("Esri World Imagery", None)
+            T.pop("OpenStreetMap", None)
         lay, tleg = [], []
         for p in P:
             ct = p["L"].get("Contesto terreno", {})
@@ -176,14 +183,18 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
         # DEM, ombreggiatura e curve di livello su tutta la tavola di inquadramento (non solo attorno a una parte)
         dem_note = "DEM e curve dalla parte %s." % tp["label"]
         try:
-            ctr, cl, sh, dem_note2 = _context_terrain(bb, crs, out_dir, name, keep)
+            ctr, cl, sh, dem_note2 = _context_terrain(bb, crs, out_dir, name, keep, allow_online=allow_online, diagnostics=diagnostics)
             T = dict(T)
             T["curve di livello"] = cl
             # sopra l'ortofoto niente ombreggiatura (coprirebbe l'immagine); senza ortofoto si usa quella nuova
             T["ombreggiatura"] = None if (T.get("Esri World Imagery") is not None or T.get("OpenStreetMap") is not None) else sh
             dem_note = dem_note2
-        except Exception:
-            pass
+        except Exception as error:
+            warn(
+                'DEM di insieme non creato; il contesto della sola '
+                'parte può essere incompleto.',
+                error, diagnostics=diagnostics)
+            dem_note += " " + tr("Contesto terreno d'insieme non disponibile.")
         for e in extras:
             lay.append(e["layer"])
             tleg.append((e["layer"], e["legend"]))
@@ -192,20 +203,22 @@ def build_union(parts, name, out_dir, crs, info_extra=None, meta=None, layout_na
                 lay.append(T[k])
         if T.get("curve di livello") is not None:
             tleg.append((T["curve di livello"], "Curve di livello"))
+        imagery = " Immagini (c) Esri, Maxar, Earthstar Geographics." if T.get("Esri World Imagery") is not None else (" (c) OpenStreetMap contributors." if T.get("OpenStreetMap") is not None else "")
         add_page(layout, idx, crs, lay, bb, None, name, "INQUADRAMENTO", info,
-                 "Inquadramento delle parti sul terreno. Immagini (c) Esri, Maxar, Earthstar Geographics;\n" + dem_note,
-                 grid=True, north=True, meta=dict(meta, tav="%d di %d" % (idx + 1, n_tav)), legend=tleg)
+                 "Inquadramento delle parti sul terreno." + imagery + "\n" + dem_note,
+                 grid=grid, north=True, meta=dict(meta, tav="%d di %d" % (idx + 1, n_tav)), legend=tleg)
 
-    pdf = os.path.join(out_dir, "%s.pdf" % name.replace(" ", "_").replace("'", ""))
+    pdf = os.path.join(out_dir, "%s.pdf" % slug(name))
     st = QgsLayoutExporter.PdfExportSettings()
     st.dpi = 300
     st.rasterizeWholeImage = False
+    st.textRenderFormat = Qgis.TextRenderFormat.AlwaysText
     res = QgsLayoutExporter(layout).exportToPdf(pdf, st)
     if res != QgsLayoutExporter.Success:
-        raise RuntimeError("Esportazione PDF fallita (codice %s)" % res)
+        raise RuntimeError(tr("Esportazione PDF fallita (codice %s)") % res)
     return dict(pdf=pdf, layout=lname, pages=layout.pageCollection().pageCount(), gaps=gaps, total=tot, keep=keep)
 
-def _context_terrain(bb, crs, out_dir, name, keep):
+def _context_terrain(bb, crs, out_dir, name, keep, *, allow_online=False, diagnostics=None):
     """DEM (TINITALY in Italia, altrimenti Copernicus GLO-30) su tutta l'area della tavola di inquadramento,
     con ombreggiatura e curve di livello. Restituisce (dem_tif, curve, ombreggiatura, nota)."""
     from qgis.core import QgsCoordinateTransform, QgsCoordinateReferenceSystem
@@ -220,20 +233,22 @@ def _context_terrain(bb, crs, out_dir, name, keep):
         h = w * fh / fw
     c = bb.center()
     e = QgsRectangle(c.x() - w * 0.56, c.y() - h * 0.56, c.x() + w * 0.56, c.y() + h * 0.56)
-    tr = QgsCoordinateTransform(crs, QgsCoordinateReferenceSystem("EPSG:4326"), QgsProject.instance())
-    ll = tr.transform(c)
-    base = os.path.join(out_dir, name.replace(" ", "_").replace("'", ""))
+    transform = QgsCoordinateTransform(crs, QgsCoordinateReferenceSystem("EPSG:4326"), QgsProject.instance())
+    ll = transform.transform(c)
+    base = os.path.join(out_dir, slug(name))
     tif = base + "_dem_inquadramento.tif"
     from .smg_terrain import local_dem, file_dem
-    loc = local_dem(e, crs)
+    loc = local_dem(e, crs, diagnostics=diagnostics)
     if loc:
         tif, (mn, mx) = file_dem(loc, e, crs, tif)
         note = "DEM e curve: DEM locale %s, su tutta la tavola." % os.path.basename(loc)
+    elif allow_online is not True:
+        raise PermissionError(tr("Nessun DEM locale per la tavola d'insieme; servizi online non autorizzati."))
     elif in_italy(ll.y(), ll.x()):
-        tif, (mn, mx) = tinitaly_dem(e, crs, tif)
+        tif, (mn, mx) = tinitaly_dem(e, crs, tif, allow_online=allow_online)
         note = "DEM e curve: TINITALY 1.1 (INGV, CC BY 4.0) su tutta la tavola."
     else:
-        tif, (mn, mx) = copernicus_dem(e, crs, tif)
+        tif, (mn, mx) = copernicus_dem(e, crs, tif, allow_online=allow_online)
         note = "DEM e curve: Copernicus GLO-30 (c) DLR/Airbus, ESA, su tutta la tavola."
     hs = hillshade(tif, base + "_ombreggiatura_inquadramento.tif")
     iv = max(1, min(contour_interval(mx - mn), 2 if (mx - mn) < 150 else 5))   # curve fitte come nelle tavole delle parti
