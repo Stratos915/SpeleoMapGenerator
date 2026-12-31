@@ -1,0 +1,47 @@
+{
+  "scope": "Runtime version advisory lookups, not an audit of every transitive/platform dependency",
+  "results": [
+    {
+      "ecosystem": "PyPI",
+      "name": "numpy",
+      "version": "2.2.4",
+      "advisories": []
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "numpy",
+      "version": "2.5.2",
+      "advisories": []
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "numpy",
+      "version": "2.5.4",
+      "advisories": []
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "scipy",
+      "version": "1.15.3",
+      "advisories": []
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "scipy",
+      "version": "1.18.0",
+      "advisories": []
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "scipy",
+      "version": "1.18.1",
+      "advisories": []
+    },
+    {
+      "ecosystem": "npm",
+      "name": "three",
+      "version": "0.147.0",
+      "advisories": []
+    }
+  ]
+}

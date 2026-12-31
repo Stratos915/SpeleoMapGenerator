@@ -73,3 +73,6 @@ Still required before claiming cross-platform dependency compatibility:
   profiles and retain exact versions;
 - review dependency advisories against those exact platform versions;
 - do not infer QGIS 4/Qt6 compatibility from QGIS 3.x results.
+
+## Update for 1.2.5 (31 December 2026)
+The new section selection module imports SciPy eagerly at three sites, unlike 1.2.4; inventory/test updated to reflect this. Native 1.2.5 macOS/Windows runtime versions recorded. See [pre-publication report](PREPUBLICATION_125_2026-12-31.md) and exact-version OSV/NVD review. The previous description is historical.

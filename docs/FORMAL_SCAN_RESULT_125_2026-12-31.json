@@ -1,0 +1,33 @@
+{
+  "sha256": "f28275c40d7635ca148ab386b6fcc57c982f256ee89bc3506d92655cbd01ae8f",
+  "bandit_severity": {},
+  "bandit_errors": 0,
+  "bandit_findings": [],
+  "secret_candidates": 0,
+  "flake8_codes": {
+    "E501": 1868,
+    "F841": 4,
+    "E128": 37,
+    "E302": 3,
+    "E127": 12,
+    "E741": 24,
+    "F401": 265,
+    "F405": 134,
+    "E402": 1,
+    "E306": 5,
+    "E702": 64,
+    "E303": 7,
+    "E301": 1,
+    "E731": 1,
+    "W391": 1,
+    "E129": 1,
+    "E231": 12,
+    "E305": 1
+  },
+  "flake8_total": 2441,
+  "scanner_exit_status": {
+    "bandit": "0",
+    "detect-secrets": "0",
+    "flake8": "1"
+  }
+}

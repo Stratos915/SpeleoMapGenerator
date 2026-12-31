@@ -1,0 +1,71 @@
+{
+  "candidate_sha256": "f28275c40d7635ca148ab386b6fcc57c982f256ee89bc3506d92655cbd01ae8f",
+  "browser": "Chromium",
+  "browser_version": "143.0.7499.4",
+  "webgl": "headless software rendering",
+  "reports": [
+    {
+      "locale": "it",
+      "checks": [
+        "survey name remains inert text even in script context",
+        "exact synthetic points and bundled three.js revision",
+        "WebGL renderer initialized",
+        "viewer error overlay hidden",
+        "localized viewer language",
+        "rendered colored point geometry, not blank canvas",
+        "free orbit changes rendered canvas",
+        "wheel zoom changes rendered canvas",
+        "right-drag pan changes rendered canvas",
+        "#bAx toggles off",
+        "#bAx toggles on",
+        "#bLab toggles off",
+        "#bLab toggles on",
+        "point-size slider changes rendered canvas",
+        "walk updates chainage and elevation",
+        "pause stops traversal",
+        "seek to selected chainage",
+        "keyboard forward",
+        "keyboard backward",
+        "speed slider and keyboard play/pause",
+        "return to free view",
+        "no uncaught JavaScript errors",
+        "no HTTP(S) or WebSocket requests while offline"
+      ],
+      "vivid_canvas_pixels": 96706,
+      "points": 16974,
+      "passed": true
+    },
+    {
+      "locale": "en",
+      "checks": [
+        "survey name remains inert text even in script context",
+        "exact synthetic points and bundled three.js revision",
+        "WebGL renderer initialized",
+        "viewer error overlay hidden",
+        "localized viewer language",
+        "rendered colored point geometry, not blank canvas",
+        "free orbit changes rendered canvas",
+        "wheel zoom changes rendered canvas",
+        "right-drag pan changes rendered canvas",
+        "#bAx toggles off",
+        "#bAx toggles on",
+        "#bLab toggles off",
+        "#bLab toggles on",
+        "point-size slider changes rendered canvas",
+        "walk updates chainage and elevation",
+        "pause stops traversal",
+        "seek to selected chainage",
+        "keyboard forward",
+        "keyboard backward",
+        "speed slider and keyboard play/pause",
+        "return to free view",
+        "no uncaught JavaScript errors",
+        "no HTTP(S) or WebSocket requests while offline"
+      ],
+      "vivid_canvas_pixels": 96706,
+      "points": 16974,
+      "passed": true
+    }
+  ],
+  "passed": true
+}
