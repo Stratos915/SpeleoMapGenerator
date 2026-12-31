@@ -1,0 +1,23 @@
+{
+  "mode": "native desktop repository install",
+  "qgis": "3.40.11-Bratislava",
+  "checks": [
+    "fresh isolated profile",
+    "exact stable archive verified",
+    "immutable staged feed URL",
+    "only staged repo enabled",
+    "QGIS fetched and parsed staged HTTPS feed: ",
+    "one available plugin",
+    "QGIS offers only stable 1.1 from the verified Release",
+    "native plugin manager sees 1.1",
+    "native repository installer extracted the plugin",
+    "installed files are byte-identical to stable 1.1 ZIP",
+    "native plugin manager enabled stable package",
+    "installed QGIS metadata version 1.1",
+    "import from isolated installed package",
+    "stable plugin unloaded"
+  ],
+  "passed": true,
+  "zip_sha256": "7441cb46038d7a7b9ac3a76b182d667f9e391aa304e7a8528e5f7d6bc8b262ee",
+  "feed_url": "https://raw.githubusercontent.com/Stratos915/SpeleoMapGenerator/02d7b8e7b73b1260c2ba710c1c26721638e66cb3/plugins.xml"
+}

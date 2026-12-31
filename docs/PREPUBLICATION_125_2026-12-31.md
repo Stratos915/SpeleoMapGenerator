@@ -53,3 +53,8 @@ See current [QGIS publishing requirements](https://plugins.qgis.org/docs/publish
 
 ## Decision
 Technical automated preflight complete with no critical findings in the local-style scans; a reproducible experimental submission candidate, **not an approved release**. Before official upload: author approves source alignment and submits or allows submission as experimental; verify stable-feed continuity, retain exact artifact, follow the QGIS portal security scan and reviewer feedback. If actual package changes, assign a new version and repeat checks. Do not merge or publish without explicit author approval.
+
+
+## Subsequent 31 December source alignment validation
+
+The author approved source-only alignment (not automatic distribution or official submission). Staged HTTPS native repository install of the existing 1.1 succeeded (14/14), native Linux QGIS Desktop 3.40.11 exact candidate 1.2.5 succeeded (51/51). The candidate ZIP and stable ZIP were rebuilt/downloaded and compared to their expected digests. See [source alignment and continuity](SOURCE_ALIGNMENT_125_2026-12-31.md). Earlier status statements above describe the initial pre-publication audit, not the subsequent migration.

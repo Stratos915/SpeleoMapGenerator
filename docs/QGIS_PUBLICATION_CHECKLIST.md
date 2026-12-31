@@ -6,18 +6,18 @@
 - [x] Exact package 40 files, 330,721 bytes; SHA-256 `f28275c40d7635ca148ab386b6fcc57c982f256ee89bc3506d92655cbd01ae8f`. Reproducible, source identical in the development branch, valid root/metadata/license/icon, no hidden generated files, executable binaries or nested ZIP; size <25 MB.
 - [x] English description and about, IT/EN documentation, changelog, public GitHub repository and tracker, GPL v2+ with MIT notices, explicit QGIS 3.40–3.99 and NumPy/SciPy.
 - [x] Synthetic example, [English guide](USER_GUIDE_EN.md), [Italian guide](USER_GUIDE_IT.md), and 1.2.5 [section selection](SECTION_SELECTION_2026-12-22.md).
-- [x] Native Windows x64 hosted QGIS 3.44.16 51/51; macOS 15 arm64 and Intel 51/51 each; Linux QGIS 3.40.6 Qt/PyQGIS fixture 55/55.
+- [x] Native Windows x64 hosted QGIS 3.44.16 51/51; macOS 15 arm64 and Intel 51/51 each; Linux native QGIS Desktop 3.40.11 51/51; QGIS 3.40.6 Qt/PyQGIS fixture 55/55.
 - [x] Automated offline Chromium WebGL software-rendered test in both languages: 23/23 each (basic camera/UI/route/controls, no JS errors or remote traffic).
 - [x] Formal Bandit and detect-secrets scans: zero reports; preflight zero flags; Flake8 2,441 non-blocking quality findings (not lint-clean).
 - [x] Inventory runtime deps: NumPy and SciPy, QGIS/GDAL and bundled MIT JS; 4/4 inventory tests after matching 1.2.5 eager SciPy imports. Version-specific OSV query and independent NVD review documented; not comprehensive.
 - [x] Review similar QGIS plugins and distinguish LAS-based output from LRUD/Toporobot workflows.
-- [x] Existing 1.1 Release artifact verified byte-identical; staged migration URL and source-only tree prepared. Main/live stable feed remains unchanged.
+- [x] Existing 1.1 Release artifact verified byte-identical; source-only tree and stable 1.1 feed validated.
 
 ## Before upload
-- [x] Author approves source-only alignment (31 December 2026), preserving stable feed 1.1 and immutable release.\n- [ ] Verify staged external-feed install of 1.1 and anonymous download, then verify live feed after authorized cutover. [Migration and rollback](DISTRIBUTION_MIGRATION_2026-12-19.md).
-- [ ] Confirm candidate status experimental=True, exact ZIP (if any runtime/metadata change, increment version and rerun checks). Homepage/README and public source must reflect the uploaded package.
+- [x] Author approves source-only alignment (31 December 2026), preserving stable feed 1.1 and immutable release.\n- [x] Staged external-feed install of 1.1 and anonymous download verified: native QGIS Desktop 3.40.11 (14/14) and exact 1.2.5 (51/51); [source alignment evidence](SOURCE_ALIGNMENT_125_2026-12-31.md).\n- [ ] Verify live feed after authorized cutover. [Migration and rollback](DISTRIBUTION_MIGRATION_2026-12-19.md).
+- [x] Candidate status experimental=True; exact ZIP rebuilt on GitHub Actions and native installer confirmed identical source and installed files. If runtime/metadata changes, increment version and rerun checks.
 - [ ] Review remaining non-blocking Flake8 issues and older three.js dependency; advisory on unused external model loaders described in the current report. No blanket suppressions.
-- [ ] Targeted validation still desirable: exact 1.2.5 native Linux desktop (fixture pass only), native Windows minimum 3.40, GPU/browser/manual controls on Mac and Windows, Firefox/Safari, larger real scans and independent survey controls; no claim that all environments or geometry validated. QGIS 4 migration is a separate task.
+- [ ] Targeted validation still desirable: native Windows minimum 3.40, GPU/browser/manual controls on Mac and Windows, Firefox/Safari, larger real scans and independent survey controls; no claim that all environments or geometry validated. QGIS 4 migration is a separate task.
 - [ ] Author approves official submission as experimental; sign in using OSGeo ID. Verify version uniqueness and inspect portal's own security results (critical issues require remediation/new version).
 - [ ] Respond to official reviewer feedback, verify official Plugin Manager installation after approval.
 
