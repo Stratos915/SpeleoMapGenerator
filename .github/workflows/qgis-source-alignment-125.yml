@@ -1,0 +1,105 @@
+name: QGIS 1.2.5 source alignment and stable 1.1 continuity
+on:
+  push:
+    branches:
+      - develop/1.2.5-section-isolation
+      - main
+    paths:
+      - '.github/workflows/qgis-source-alignment-125.yml'
+      - 'scripts/check_staged_feed_desktop.py'
+      - 'plugins.xml'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  QGIS_IMAGE: qgis/qgis@sha256:a21c733ec2d8c2b97257baebc95b441481bc595747d7015e15de7623b0e0ed45
+  CANDIDATE_SHA: f28275c40d7635ca148ab386b6fcc57c982f256ee89bc3506d92655cbd01ae8f
+  STABLE_SHA: 7441cb46038d7a7b9ac3a76b182d667f9e391aa304e7a8528e5f7d6bc8b262ee
+jobs:
+  continuity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify unchanged stable source bytes, staged feed and exact candidate
+        run: |
+          mkdir -p "$RUNNER_TEMP/smg-align/"{home,stable-home,stable-profile}
+          w="$RUNNER_TEMP/smg-align"
+          old="https://raw.githubusercontent.com/Stratos915/SpeleoMapGenerator/4450abbb295e62e8357e41a71f645ca1c7428fb7"
+          fixed="https://raw.githubusercontent.com/Stratos915/SpeleoMapGenerator/$GITHUB_SHA/plugins.xml"
+          release="https://github.com/Stratos915/SpeleoMapGenerator/releases/download/v1.1/SpeleoMapGenerator.zip"
+          fetch() { curl --fail --silent --show-error --location --retry 3 --max-time 60 --proto '=https' --proto-redir '=https' "$1" -o "$2"; }
+          fetch "$old/dist/SpeleoMapGenerator.zip" "$w/old.zip"
+          fetch "$release" "$w/stable.zip"
+          fetch "$old/plugins.xml" "$w/old.xml"
+          fetch "$fixed" "$w/feed.xml"
+          cmp "$w/stable.zip" "$w/old.zip"
+          printf '%s  %s\n' "$STABLE_SHA" "$w/stable.zip" | sha256sum --check
+          python3 scripts/verify_distribution.py --feed "$w/old.xml" --stable-zip "$w/stable.zip" --prepare release --output "$w/expected.xml"
+          cmp "$w/feed.xml" "$w/expected.xml"
+          cmp "$w/feed.xml" plugins.xml
+          if [ "$GITHUB_REF_NAME" = main ]; then
+            fetch "https://raw.githubusercontent.com/Stratos915/SpeleoMapGenerator/main/plugins.xml" "$w/live.xml"
+            cmp "$w/live.xml" "$w/feed.xml"
+          fi
+          echo "SMG_FEED_URL=$fixed" >> "$GITHUB_ENV"
+          test -z "$(git ls-files '*.zip')"
+          python3 scripts/build_candidate.py "$w/candidate.zip"
+          printf '%s  %s\n' "$CANDIDATE_SHA" "$w/candidate.zip" | sha256sum --check
+          python3 -m unittest discover -s tests -p test_distribution.py -v
+          python3 -m unittest discover -s tests -p test_desktop_evidence.py -v
+          python3 -m unittest tests.test_runtime_dependencies -v
+      - name: Prepare disposable Linux display and official QGIS image
+        if: github.ref_name != 'main'
+        run: |
+          if ! command -v xvfb-run >/dev/null || ! command -v xauth >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth
+          fi
+          docker pull "$QGIS_IMAGE"
+      - name: Actual desktop QGIS native plugin installer and synthetic exports for 1.2.5
+        if: github.ref_name != 'main'
+        run: |
+          timeout --kill-after=10 180 xvfb-run -a -s '-screen 0 1280x900x24 -nolisten tcp' bash -c '
+            docker run --rm --network none --hostname "$(hostname)" \
+              --user "$(id -u):$(id -g)" --env DISPLAY --env XAUTHORITY=/work/xauth \
+              --env HOME=/work/home --env LIBGL_ALWAYS_SOFTWARE=1 --env QT_QPA_PLATFORM=xcb \
+              --volume /tmp/.X11-unix:/tmp/.X11-unix:ro --volume "$XAUTHORITY:/work/xauth:ro" \
+              --volume "$GITHUB_WORKSPACE:/src:ro" --volume "$RUNNER_TEMP/smg-align:/work" \
+              --entrypoint /bin/bash "$QGIS_IMAGE" -c \
+              "bash /src/scripts/run_desktop_validation.sh \$(command -v qgis) /work/candidate.zip $CANDIDATE_SHA /work"
+          '
+      - name: Native QGIS repository download, stable 1.1 install and unload
+        if: github.ref_name != 'main'
+        run: |
+          timeout --kill-after=10 180 xvfb-run -a -s '-screen 0 1280x900x24 -nolisten tcp' bash -c '
+            docker run --rm --network bridge --hostname "$(hostname)" \
+              --user "$(id -u):$(id -g)" --env DISPLAY --env XAUTHORITY=/work/xauth \
+              --env HOME=/work/stable-home --env LIBGL_ALWAYS_SOFTWARE=1 --env QT_QPA_PLATFORM=xcb \
+              --env SMG_FEED_URL --env SMG_STABLE_ZIP=/work/stable.zip --env SMG_RESULT=/work/stable-result.json \
+              --env SMG_DESKTOP_PROFILES_ROOT=/work/stable-profile --env SMG_DESKTOP_PROFILE_NAME=smg_test_11 \
+              --volume /tmp/.X11-unix:/tmp/.X11-unix:ro --volume "$XAUTHORITY:/work/xauth:ro" \
+              --volume "$GITHUB_WORKSPACE:/src:ro" --volume "$RUNNER_TEMP/smg-align:/work" \
+              --workdir /work --entrypoint /bin/bash "$QGIS_IMAGE" -c \
+              "qgis --noplugins --noversioncheck --nocustomization --nologo --profiles-path /work/stable-profile --profile smg_test_11 --code /src/scripts/check_staged_feed_desktop.py"
+          ' 2>&1 | tee "$RUNNER_TEMP/smg-align/stable.log"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(json.dumps(r,indent=2)); assert r["passed"] is True' "$RUNNER_TEMP/smg-align/stable-result.json"
+      - name: Results
+        if: always()
+        run: |
+          shopt -s nullglob
+          for report in "$RUNNER_TEMP"/smg-align/SMG_test_*/desktop_result.json "$RUNNER_TEMP"/smg-align/stable-result.json; do cat "$report"; echo; done
+          for log in "$RUNNER_TEMP"/smg-align/SMG_test_*/desktop.log; do tail -80 "$log"; done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: source-alignment-125
+          path: |
+            ${{ runner.temp }}/smg-align/SMG_test_*/desktop_result.json
+            ${{ runner.temp }}/smg-align/SMG_test_*/desktop.log
+            ${{ runner.temp }}/smg-align/stable-result.json
+            ${{ runner.temp }}/smg-align/stable.log
+          if-no-files-found: warn
+          retention-days: 7

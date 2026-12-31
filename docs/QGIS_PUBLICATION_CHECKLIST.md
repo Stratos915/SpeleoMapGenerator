@@ -1,6 +1,6 @@
 # Official QGIS plugin repository — publication readiness
 
-**31 December 2026 · exact candidate 1.2.5 (experimental), preparation only.** No merge or official QGIS submission until explicit author approval. [Current pre-publication report](PREPUBLICATION_125_2026-12-31.md) and [native Mac](MACOS_VALIDATION_125_2026-12-31.md), [native Windows](WINDOWS_VALIDATION_125_2026-12-31.md), [section isolation](SECTION_SELECTION_2026-12-22.md) evidence.
+**31 December 2026 · exact candidate 1.2.5 (experimental), preparation only.** Author approved source alignment, subject to continuity checks; official QGIS submission remains separate. [Current pre-publication report](PREPUBLICATION_125_2026-12-31.md) and [native Mac](MACOS_VALIDATION_125_2026-12-31.md), [native Windows](WINDOWS_VALIDATION_125_2026-12-31.md), [section isolation](SECTION_SELECTION_2026-12-22.md) evidence.
 
 ## Verified technical gates
 - [x] Exact package 40 files, 330,721 bytes; SHA-256 `f28275c40d7635ca148ab386b6fcc57c982f256ee89bc3506d92655cbd01ae8f`. Reproducible, source identical in the development branch, valid root/metadata/license/icon, no hidden generated files, executable binaries or nested ZIP; size <25 MB.
@@ -14,7 +14,7 @@
 - [x] Existing 1.1 Release artifact verified byte-identical; staged migration URL and source-only tree prepared. Main/live stable feed remains unchanged.
 
 ## Before upload
-- [ ] Author explicitly approves source-only alignment of default branch (main still contains the historical ZIP), preserving stable feed 1.1 and immutable release. Verify staged external-feed install of 1.1 and anonymous download, then verify live feed after authorized cutover. [Migration and rollback](DISTRIBUTION_MIGRATION_2026-12-19.md).
+- [x] Author approves source-only alignment (31 December 2026), preserving stable feed 1.1 and immutable release.\n- [ ] Verify staged external-feed install of 1.1 and anonymous download, then verify live feed after authorized cutover. [Migration and rollback](DISTRIBUTION_MIGRATION_2026-12-19.md).
 - [ ] Confirm candidate status experimental=True, exact ZIP (if any runtime/metadata change, increment version and rerun checks). Homepage/README and public source must reflect the uploaded package.
 - [ ] Review remaining non-blocking Flake8 issues and older three.js dependency; advisory on unused external model loaders described in the current report. No blanket suppressions.
 - [ ] Targeted validation still desirable: exact 1.2.5 native Linux desktop (fixture pass only), native Windows minimum 3.40, GPU/browser/manual controls on Mac and Windows, Firefox/Safari, larger real scans and independent survey controls; no claim that all environments or geometry validated. QGIS 4 migration is a separate task.
@@ -22,3 +22,6 @@
 - [ ] Respond to official reviewer feedback, verify official Plugin Manager installation after approval.
 
 Historical status and evidence: [formal 1.2.3 validation](FORMAL_VALIDATION_2026-12-20.md), [1.2.4 remediation](FAILURE_DIAGNOSTICS_2026-12-20.md), [1.2.4 native desktop](DESKTOP_VALIDATION_2026-12-20.md) and [Windows](WINDOWS_VALIDATION_2026-12-21.md). The historic test evidence is not substituted for the current candidate. Official sources: https://plugins.qgis.org/docs/publish · https://plugins.qgis.org/docs/approval · https://plugins.qgis.org/docs/security-scanning/tools · https://plugins.qgis.org/docs/migrate-qgis4.
+
+
+The [exact-ZIP desktop evidence checker](DESKTOP_EVIDENCE_2026-12-28.md) is retained from the independent preparation branch; historical 1.2.4 results do not count as 1.2.5 evidence.
