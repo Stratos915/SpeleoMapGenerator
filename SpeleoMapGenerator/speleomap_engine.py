@@ -27,6 +27,7 @@ from .smg_profile_data import profile_samples, value_at, write_profile_csv, prof
 from .smg_export_cave import write_svx, write_compass_dat, build_shots
 from .smg_metrics import chainages, numeric, profile_metrics, shot_totals
 from .smg_layout_rules import grade_or_unknown
+from .smg_section_selection import select_section
 from .smg_version import VERSION
 from .smg_terrain_security import terrain_policy
 from .smg_input_las import *  # noqa: F401,F403
@@ -136,6 +137,8 @@ def generate(params, progress=None):
         sec_pos = [L / 2.0]
     letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     sections = []
+    section_audit = []
+    filter_sections = params.get("filter_sections", True) is True
     user_sec = params.get("section_lines") or []
     if user_sec:
         sec_pos = []                                   # sezioni dove le ha disegnate l'utente
@@ -143,6 +146,7 @@ def generate(params, progress=None):
         a_, b_ = np.array(us["pts"][0], float), np.array(us["pts"][-1], float)
         ln = float(np.hypot(*(b_ - a_)))
         if ln < 0.2:
+            section_audit.append(dict(label=us.get("lab", str(k+1)), chainage_m=None, status="invalid_trace", components=None, raw_points=0, used_points=0))
             continue
         nrm = (b_ - a_) / ln                          # direzione della traccia (da A ad A')
         d = np.array([nrm[1], -nrm[0]])
@@ -152,6 +156,7 @@ def generate(params, progress=None):
         m = (np.abs(along) <= th) & (t >= -0.5) & (t <= ln + 0.5)
         if m.sum() < 30:
             step(tr("Sezione %s: troppo pochi punti lungo la traccia (spostala sulla grotta)") % us.get("lab", k + 1))
+            section_audit.append(dict(label=us.get("lab", str(k+1)), chainage_m=None, status="insufficient", components=None, raw_points=int(m.sum()), used_points=0))
             continue
         tt, zz = t[m], z[m]
         # incrocio con l'asse della grotta: li' va lo zero della sezione (linea rossa), come nelle sezioni automatiche
@@ -163,7 +168,8 @@ def generate(params, progress=None):
         tt = tt - t0
         a_ = a_ + nrm * t0
         lab = (us.get("lab") or "").strip() or (letters[k] if k < 26 else "S%d" % k)
-        sections.append(dict(lab=lab, s=s_mid, p=a_, nrm=nrm, t=tt, z=zz,
+        section_audit.append(dict(label=lab, chainage_m=float(s_mid), status="manual", components=None, raw_points=len(tt), used_points=len(tt)))
+        sections.append(dict(lab=lab, s=s_mid, p=a_, nrm=nrm, t=tt, z=zz, selection="manual",
                              tmin=float(np.percentile(tt, 0.5)), tmax=float(np.percentile(tt, 99.5)),
                              zmin=float(zz.min()), zmax=float(zz.max())))
     for i, s0 in enumerate(sec_pos):
@@ -173,21 +179,32 @@ def generate(params, progress=None):
         along = rx * d[0] + ry * d[1]
         t = rx * nrm[0] + ry * nrm[1]
         m = (np.abs(along) <= th) & (np.abs(s_all - s0) <= max(3.0, 4 * th))
+        lab = letters[i] if i < 26 else "S%d" % i
         if m.sum() < 30:
+            section_audit.append(dict(label=lab, chainage_m=float(s0), status="insufficient", components=None, raw_points=int(m.sum()), used_points=0))
             continue
         tt, zz = t[m], z[m]
-        lab = letters[i] if i < 26 else "S%d" % i
-        sections.append(dict(lab=lab, s=s0, p=p, nrm=nrm, t=tt, z=zz,
+        audit = dict(status="all_points", components=None, raw_points=len(tt), used_points=len(tt))
+        if filter_sections:
+            keep, audit = select_section(tt, zz)
+            tt, zz = tt[keep], zz[keep]
+        section_audit.append(dict(label=lab, chainage_m=float(s0), **audit))
+        sections.append(dict(lab=lab, s=s0, p=p, nrm=nrm, t=tt, z=zz, selection=audit["status"],
                              tmin=float(np.percentile(tt, 0.5)), tmax=float(np.percentile(tt, 99.5)),
                              zmin=float(zz.min()), zmax=float(zz.max())))
 
-    traces = mem_layer("LineString", "tracce_sezioni", crs, [("sezione", "s"), ("s_m", "d")])
+    if any(a["status"] == "filtered_review" for a in section_audit):
+        step(warn("Sezioni automatiche filtrate: verificare i tagli contrassegnati con * e il rapporto CSV.", diagnostics=diagnostics))
+    if any(a["status"] in ("ambiguous", "insufficient", "invalid_trace") for a in section_audit):
+        step(warn("Sezioni ambigue o con dati insufficienti: verificare i tagli contrassegnati con ? e il rapporto CSV.", diagnostics=diagnostics))
+
+    traces = mem_layer("LineString", "tracce_sezioni", crs, [("sezione", "s"), ("s_m", "d"), ("selection", "s")])
     tr_lab = mem_layer("Point", "etichette_tracce", crs, [("txt", "s")])
     rows, lrows = [], []
     for sc in sections:
         a = QgsPointXY(sc["p"][0] + sc["nrm"][0] * (sc["tmin"] - 0.5), sc["p"][1] + sc["nrm"][1] * (sc["tmin"] - 0.5))
         b = QgsPointXY(sc["p"][0] + sc["nrm"][0] * (sc["tmax"] + 0.5), sc["p"][1] + sc["nrm"][1] * (sc["tmax"] + 0.5))
-        rows.append((QgsGeometry.fromPolylineXY([a, b]), [sc["lab"], round(sc["s"], 2)]))
+        rows.append((QgsGeometry.fromPolylineXY([a, b]), [sc["lab"], round(sc["s"], 2), sc["selection"]]))
         lrows.append((QgsGeometry.fromPointXY(a), [sc["lab"]]))
         lrows.append((QgsGeometry.fromPointXY(b), [sc["lab"] + "'"]))
     add_rows(traces, rows)
@@ -211,8 +228,9 @@ def generate(params, progress=None):
             oy = -r * H - sc["zmin"]
             sec_pts_a.append(sc["t"] + ox)
             sec_pts_b.append(sc["z"] + oy)
+            tag = {"filtered_review": " *", "ambiguous": " ?"}.get(sc["selection"], "")
             sec_lab_rows.append((QgsGeometry.fromPointXY(QgsPointXY(cidx * W, sc["zmax"] + oy + 0.8)),
-                                 ["%s - %s'   (prog. %.1f m)" % (sc["lab"], sc["lab"], sc["s"])]))
+                                 ["%s - %s'   (prog. %.1f m)%s" % (sc["lab"], sc["lab"], sc["s"], tag)]))
             sec_axis_rows.append((QgsGeometry.fromPolylineXY([QgsPointXY(ox, sc["zmin"] + oy - 0.3),
                                                               QgsPointXY(ox, sc["zmax"] + oy + 0.3)]), []))
             poly = occupancy_polygon(sc["t"] + ox, sc["z"] + oy, 0.08, min_count=1, smooth=0.06, min_area=0.0,
@@ -937,7 +955,8 @@ def generate(params, progress=None):
                          ("Viste con l'estremo A della traccia a sinistra e A' a destra.\n"
                           "Fascia +/-%.2f m, sezioni sulle tracce disegnate (asse rosso = incrocio con l'asse della grotta)." % th
                           if user_sec else "Viste nel verso della progressiva (da S0 verso la fine).\n"
-                          "Fascia +/-%.2f m, una sezione ogni %.1f m." % (th, sec_step)),
+                          "Fascia +/-%.2f m, una sezione ogni %.1f m." % (th, sec_step)) +
+                         ("\n" + tr("* Filtrata, ? Ambigua: verificare CSV sezioni.") if not user_sec and filter_sections and any(a["status"] in ("filtered_review", "ambiguous") for a in section_audit) else ""),
                          grid=False, north=False, meta=dict(meta, tav="3 di %d" % n_tav),
                          legend=[(sec_shape, "Sezione trasversale"), (sec_axis, "Posizione dell'asse")])
 
@@ -1225,6 +1244,13 @@ def generate(params, progress=None):
               frame=dxf_frame(mp_sec, "SP_SEC"))
 
 
+    section_file = os.path.join(out_dir, "%s_sezioni_controllo.csv" % base)
+    with open(section_file, "w", newline="", encoding="utf-8") as fh:
+        keys = ["label", "chainage_m", "status", "components", "raw_points", "used_points", "excluded_points"]
+        writer = csv.DictWriter(fh, fieldnames=keys, delimiter=";")
+        writer.writeheader()
+        for a in section_audit:
+            writer.writerow(dict(a, excluded_points=a["raw_points"]-a["used_points"]))
     write_profile_csv(os.path.join(out_dir, "%s_profilo_dati.csv" % base), samples)
     import json
     metric_path = os.path.join(out_dir, "%s_misure.json" % base)
@@ -1267,10 +1293,10 @@ def generate(params, progress=None):
     write_parameters(os.path.join(out_dir, "%s_parametri.json" % base),
                      dict(las_path=las, cave_name=name, group=gname, crs=crs.authid(),
                           survey_type=prep["kind"], date=datetime.date.today().isoformat(), grid=show_grid,
-                          crs_confirmed=True, crs_metadata_notes=crs_notes), diagnostics)
+                          crs_confirmed=True, filter_sections=filter_sections, crs_metadata_notes=crs_notes), diagnostics)
     step(tr("Fatto."))
     return dict(warnings=diagnostics, out_dir=out_dir, pdf=pdf, dxf=[dxf_plan, dxf_prof, dxf_sec], gpkg=gpkg, layout=lname,
-                n_points=n_all, length=L, svx=svx_path, dat=dat_path, terrain=terrain_info, entrance=ent_name, entrance_z=(round(ent_z, 2) if ent_z is not None else None), entrance_latlon_las=las_ll, gps_scarto=(round(scarto, 2) if scarto is not None else None), depth=(round(depth, 2) if depth is not None else None), rise=(round(rise, 2) if rise is not None else None), metrics=metrics, metric_file=metric_path, cave_export_note=cave_export_note, sections=len(sections), pages=layout.pageCollection().pageCount(), scales=(sc_plan, sc_prof, sc_sec), viewer3d=viewer3d, qgz=qgz,
+                n_points=n_all, length=L, svx=svx_path, dat=dat_path, terrain=terrain_info, entrance=ent_name, entrance_z=(round(ent_z, 2) if ent_z is not None else None), entrance_latlon_las=las_ll, gps_scarto=(round(scarto, 2) if scarto is not None else None), depth=(round(depth, 2) if depth is not None else None), rise=(round(rise, 2) if rise is not None else None), metrics=metrics, metric_file=metric_path, section_file=section_file, section_audit=section_audit, cave_export_note=cave_export_note, sections=len(sections), pages=layout.pageCollection().pageCount(), scales=(sc_plan, sc_prof, sc_sec), viewer3d=viewer3d, qgz=qgz,
                 survey_type=prep["kind"], access_xy=((round(ent_pt.x(), 3), round(ent_pt.y(), 3)) if prep.get("access") else None),
                 access_src=prep.get("access_src"), threshold_raw=prep.get("threshold_raw"),
                 shift=dict(dx=prep["shift"].dx, dy=prep["shift"].dy, rot=prep["shift"].rot, dz=prep["shift"].dz),

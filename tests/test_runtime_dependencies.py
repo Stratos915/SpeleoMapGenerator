@@ -19,7 +19,11 @@ class RuntimeDependencyAuditTests(unittest.TestCase):
         self.assertEqual(set(report["provided_by_qgis"]), {"qgis", "osgeo"})
         self.assertEqual(report["unknown_roots"], [])
         self.assertGreater(report["external_python"]["numpy"]["eager_imports"], 0)
-        self.assertEqual(report["external_python"]["scipy"]["eager_imports"], 0)
+        # 1.2.5 section isolation imports three SciPy modules eagerly.
+        scipy = report["external_python"]["scipy"]
+        self.assertEqual(scipy["eager_imports"], 3)
+        self.assertEqual({s["file"] for s in scipy["sites"]
+                          if s["loading"] == "eager"}, {"smg_section_selection.py"})
         self.assertGreater(report["external_python"]["scipy"]["lazy_imports"], 0)
 
     def test_vendored_assets_have_notice(self):

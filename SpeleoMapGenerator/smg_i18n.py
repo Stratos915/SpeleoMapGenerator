@@ -27,6 +27,13 @@ def tr(source):
 
 
 ENGLISH = {
+    'Isola componenti nelle sezioni automatiche (da verificare)': 'Isolate components in automatic sections (review required)',
+    'Disattivare per conservare tutti i punti della fascia. Le tracce disegnate non vengono filtrate.': 'Disable to retain every point in the slice. Drawn traces are not filtered.',
+    '* Filtrata, ? Ambigua: verificare CSV sezioni.': '* Filtered, ? Ambiguous: review section CSV.',
+    '\n\nControllo sezioni: ': '\n\nSection checks: ',
+    'Sezioni automatiche filtrate: verificare i tagli contrassegnati con * e il rapporto CSV.': 'Automatic sections filtered: review the cuts marked * and the CSV report.',
+    'Sezioni ambigue o con dati insufficienti: verificare i tagli contrassegnati con ? e il rapporto CSV.': 'Ambiguous or insufficient-data sections: review cuts marked ? and the CSV report.',
+
     (
         'DXF: impostazione simbologia non disponibile; verificare il '
         'risultato.'

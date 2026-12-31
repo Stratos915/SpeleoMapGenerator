@@ -123,6 +123,10 @@ class SpeleoMapDialog(QDialog):
         self.st = spin(2.0, 0.5, 50, 1, " m"); form.addRow(tr("Passo stazioni"), self.st)
         self.sec = spin(5.0, 0.5, 100, 1, " m"); form.addRow(tr("Passo sezioni trasversali"), self.sec)
         self.th = spin(0.10, 0.02, 1.0, 2, " m"); form.addRow(tr("Spessore fascia sezione (+/-)"), self.th)
+        self.section_filter = QCheckBox(tr("Isola componenti nelle sezioni automatiche (da verificare)"))
+        self.section_filter.setChecked(True)
+        self.section_filter.setToolTip(tr("Disattivare per conservare tutti i punti della fascia. Le tracce disegnate non vengono filtrate."))
+        form.addRow(self.section_filter)
         self.ph = spin(0.30, 0.05, 3.0, 2, " m"); form.addRow(tr("Fascia profilo longitudinale (+/-)"), self.ph)
         self.c_grid = QCheckBox(tr("Griglia metrica in pianta, profilo e inquadramento (PDF/DXF)"))
         self.c_grid.setChecked(st.value(self._sk + "grid", "true") == "true")
@@ -409,7 +413,7 @@ class SpeleoMapDialog(QDialog):
                    shift_dx=self.sh_dx.value(), shift_dy=self.sh_dy.value(), shift_rot=self.sh_rot.value())
         params = dict(las_path=las, crs=self.crs.crs(), crs_confirmed=True, grid=self.c_grid.isChecked(), cave_name=self.name.text(), location=self.loc.text(),
                       authors=self.auth.text(), survey_date=self.date.text(), station_step=self.st.value(),
-                      section_step=self.sec.value(), section_thickness=self.th.value(),
+                      section_step=self.sec.value(), section_thickness=self.th.value(), filter_sections=self.section_filter.isChecked(),
                       profile_halfwidth=self.ph.value(), out_dir=out, axis_layer=axis_layer,
                       entrance_station=self.entr.text().strip(), entrance_latlon=latlon, entrance_alt=alt,
                       group=self.group.text().strip(), logo=self.logo.text().strip(), drafter=self.drafter.text().strip(),
@@ -459,6 +463,8 @@ class SpeleoMapDialog(QDialog):
             r["pdf"], "\n".join(os.path.basename(d) for d in r["dxf"]), r["length"], r["sections"], r["scales"][0], r["layout"])
         if r.get("metric_file"):
             msg += tr("\n\nRapporto misure: ") + r["metric_file"]
+        if r.get("section_file"):
+            msg += tr("\n\nControllo sezioni: ") + r["section_file"]
         if r.get("cave_export_note"):
             msg += "\n\n" + r["cave_export_note"]
         if r.get("warnings"):

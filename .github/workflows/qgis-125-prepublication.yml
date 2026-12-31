@@ -1,0 +1,110 @@
+name: QGIS candidate 1.2.5 formal audit and offline viewer
+on:
+  push:
+    branches:
+      - develop/1.2.5-section-isolation
+    paths:
+      - '.github/workflows/qgis-125-prepublication.yml'
+      - 'tests/test_runtime_dependencies.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CANDIDATE_SHA: f28275c40d7635ca148ab386b6fcc57c982f256ee89bc3506d92655cbd01ae8f
+jobs:
+  formal-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Rebuild exact archive and inventory source
+        run: |
+          python3 scripts/build_candidate.py "$RUNNER_TEMP/candidate.zip"
+          printf '%s  %s\n' "$CANDIDATE_SHA" "$RUNNER_TEMP/candidate.zip" | sha256sum --check
+          python3 scripts/audit_runtime_dependencies.py --output "$RUNNER_TEMP/dependencies.json"
+          python3 -m unittest tests.test_runtime_dependencies -v
+      - name: Formal local-style scanner rerun; report every finding
+        run: |
+          python3 -m venv "$RUNNER_TEMP/scanner"
+          source "$RUNNER_TEMP/scanner/bin/activate"
+          python -m pip install bandit==1.8.6 detect-secrets==1.5.0 flake8==7.3.0
+          bash scripts/run_formal_security_checks.sh "$RUNNER_TEMP/candidate.zip" "$RUNNER_TEMP/formal" || scan_rc=$?
+          cat "$RUNNER_TEMP/formal/"{versions.txt,status.txt,static.txt}
+          python - <<'PY'
+          import collections,json,os,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"formal"
+          b=json.loads((p/"bandit.json").read_text())
+          secrets=json.loads((p/"detect-secrets.json").read_text())
+          lint=collections.Counter()
+          for line in (p/"flake8.txt").read_text().splitlines():
+              parts=line.split(": ",1)
+              if len(parts)==2: lint[parts[1].split()[0]]+=1
+          status=dict(v.split("=") for v in (p/"status.txt").read_text().split())
+          report={"sha256":os.environ["CANDIDATE_SHA"],"bandit_severity":dict(collections.Counter(v["issue_severity"] for v in b["results"])),"bandit_errors":len(b["errors"]),"bandit_findings":[{k:v[k] for k in ("filename","line_number","test_id","issue_severity","issue_text")} for v in b["results"]],"secret_candidates":sum(map(len,secrets["results"].values())),"flake8_codes":dict(lint),"flake8_total":sum(lint.values()),"scanner_exit_status":status}
+          print(json.dumps(report,indent=2))
+          (p/"summary.json").write_text(json.dumps(report,indent=2)+"\n")
+          assert report["bandit_errors"]==0 and status["detect-secrets"]=="0"
+          assert status["bandit"] in ("0","1") and status["flake8"] in ("0","1")
+          assert report["secret_candidates"]==0 and not any(v["issue_severity"] in ("HIGH","MEDIUM") for v in b["results"])
+          PY
+      - name: Query OSV for the recorded runtime dependencies
+        run: |
+          python3 - <<'PY'
+          import json,os,pathlib,urllib.request
+          versions=[("PyPI","numpy",v) for v in ("2.2.4","2.5.2","2.5.4")]+[("PyPI","scipy",v) for v in ("1.15.3","1.18.0","1.18.1")]+[("npm","three","0.147.0")]
+          rows=[]
+          for ecosystem,name,version in versions:
+              row={"ecosystem":ecosystem,"name":name,"version":version}
+              try:
+                  body=json.dumps({"package":{"ecosystem":ecosystem,"name":name},"version":version}).encode()
+                  req=urllib.request.Request("https://api.osv.dev/v1/query",data=body,headers={"Content-Type":"application/json"})
+                  with urllib.request.urlopen(req,timeout=20) as res: data=json.load(res)
+                  row["advisories"]=[{"id":v["id"],"aliases":v.get("aliases",[]),"summary":v.get("summary","")} for v in data.get("vulns",[])]
+              except Exception as exc:
+                  row["error"]=type(exc).__name__
+              rows.append(row)
+          report={"scope":"Runtime version advisory lookups, not an audit of every transitive/platform dependency","results":rows}
+          print(json.dumps(report,indent=2))
+          (pathlib.Path(os.environ["RUNNER_TEMP"])/"formal"/"osv.json").write_text(json.dumps(report,indent=2)+"\n")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: formal-125-security-evidence
+          path: |
+            ${{ runner.temp }}/formal/
+            ${{ runner.temp }}/dependencies.json
+          retention-days: 7
+          if-no-files-found: warn
+  offline-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify the tested package
+        run: |
+          python3 scripts/build_candidate.py "$RUNNER_TEMP/candidate.zip"
+          printf '%s  %s\n' "$CANDIDATE_SHA" "$RUNNER_TEMP/candidate.zip" | sha256sum --check
+      - name: Install disposable browser test runtime
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          source "$RUNNER_TEMP/browser/bin/activate"
+          python -m pip install numpy==2.2.6 scipy==1.15.3 playwright==1.57.0 pillow==11.3.0
+          python -m playwright install --with-deps chromium
+      - name: Render and exercise actual standalone browser viewer offline
+        run: |
+          source "$RUNNER_TEMP/browser/bin/activate"
+          python scripts/test_exact_candidate_browser.py "$RUNNER_TEMP/candidate.zip" "$RUNNER_TEMP/viewer-test"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: viewer-125-evidence
+          path: |
+            ${{ runner.temp }}/viewer-test/browser_result.json
+            ${{ runner.temp }}/viewer-test/*_viewer.png
+          retention-days: 7
+          if-no-files-found: warn

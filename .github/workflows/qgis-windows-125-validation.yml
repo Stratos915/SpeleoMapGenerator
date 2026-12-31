@@ -1,0 +1,132 @@
+name: QGIS Windows desktop validation (candidate 1.2.5)
+on:
+  push:
+    branches:
+      - develop/1.2.5-section-isolation
+    paths:
+      - '.github/workflows/qgis-windows-125-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CANDIDATE_SHA: f28275c40d7635ca148ab386b6fcc57c982f256ee89bc3506d92655cbd01ae8f
+jobs:
+  exact-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and verify the previously tested exact ZIP
+        shell: bash
+        run: |
+          python3 scripts/build_candidate.py "$RUNNER_TEMP/candidate.zip"
+          printf '%s  %s\n' "$CANDIDATE_SHA" "$RUNNER_TEMP/candidate.zip" | sha256sum --check
+          python3 -m unittest discover -s tests -p test_desktop_profile_guard.py -v
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: exact-candidate-125
+          path: ${{ runner.temp }}/candidate.zip
+          retention-days: 7
+          if-no-files-found: error
+  desktop:
+    needs: exact-candidate
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: exact-candidate-125
+          path: ${{ runner.temp }}/smg-win
+      - name: Verify unchanged candidate and Windows host
+        shell: pwsh
+        run: |
+          Get-ComputerInfo -Property WindowsProductName,WindowsVersion,OsArchitecture,OsBuildNumber
+          $zip = Join-Path $env:RUNNER_TEMP 'smg-win/candidate.zip'
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:CANDIDATE_SHA) { throw 'Candidate archive checksum mismatch' }
+      - name: Install official QGIS 3.44.16 LTR standalone MSI with pinned checksum
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $msi = Join-Path $env:RUNNER_TEMP 'qgis-ltr.msi'
+          $url = 'https://download.qgis.org/downloads/QGIS-OSGeo4W-3.44.16-1.msi'
+          curl.exe --fail --location --retry 3 --output "$msi" "$url"
+          if ($LASTEXITCODE -ne 0) { throw 'QGIS installer download failed' }
+          $hash = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "Installer SHA256: $hash"
+          if ($hash -ne '6d1dc453ab537b2bba53194e6d240d9aa56e04d4a08b6194aebc2c0176562621') { throw 'QGIS MSI checksum mismatch' }
+          $log = Join-Path $env:RUNNER_TEMP 'smg-win/msi-install.log'
+          $proc = Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $msi + '"'), '/qn', '/norestart', '/L*v', ('"' + $log + '"')) -Wait -PassThru
+          if ($proc.ExitCode -notin @(0,3010)) { Get-Content $log -Tail 100; throw "QGIS installer exited $($proc.ExitCode)" }
+          $launchers = @(Get-ChildItem "$env:ProgramFiles" -Directory -Filter 'QGIS*' | ForEach-Object { Get-ChildItem (Join-Path $_.FullName 'bin') -Filter 'qgis-ltr.bat' -ErrorAction SilentlyContinue })
+          if ($launchers.Count -eq 0) { $launchers = @(Get-ChildItem "$env:ProgramFiles" -Directory -Filter 'QGIS*' | ForEach-Object { Get-ChildItem (Join-Path $_.FullName 'bin') -Filter 'qgis.bat' -ErrorAction SilentlyContinue }) }
+          if ($launchers.Count -ne 1) { throw "Expected one QGIS desktop launcher; found $($launchers.Count)" }
+          Write-Host "QGIS launcher: $($launchers[0].FullName)"
+          Get-Content $launchers[0].FullName
+          "SMG_QGIS_LAUNCHER=$($launchers[0].FullName)" >> $env:GITHUB_ENV
+      - name: Run actual Windows QGIS Desktop installer and lifecycle
+        shell: pwsh
+        timeout-minutes: 7
+        run: |
+          # Use a short disposable path, no ordinary user profile or private data.
+          $work = Join-Path $env:RUNNER_TEMP 'smg-win'
+          $env:SMG_CANDIDATE_ZIP = Join-Path $work 'candidate.zip'
+          $env:SMG_EXPECTED_ZIP_SHA256 = $env:CANDIDATE_SHA
+          $env:SMG_DESKTOP_PROFILES_ROOT = Join-Path $work 'profile_root'
+          $env:SMG_DESKTOP_PROFILE_NAME = 'smg_test_125'
+          $env:SMG_TEST_RESULT = Join-Path $work 'desktop_result.json'
+          $env:SMG_SYNTHETIC_OUTPUT_DIR = Join-Path $work 'synthetic'
+          $env:SMG_LIFECYCLE_SCRIPT = Join-Path $env:GITHUB_WORKSPACE 'scripts/qgis_candidate_lifecycle.py'
+          $env:SMG_LOG = Join-Path $work 'desktop.log'
+          $env:PYTHONUNBUFFERED = '1'
+          Remove-Item Env:SMG_HEADLESS_PROFILE,Env:QT_QPA_PLATFORM -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Path $env:SMG_DESKTOP_PROFILES_ROOT -ErrorAction Stop | Out-Null
+          # A small command file avoids nested cmd/start quoting problems with Program Files.
+          $cmd = Join-Path $work 'launch.cmd'
+          @'
+          @echo off
+          call "%SMG_QGIS_LAUNCHER%" --noplugins --noversioncheck --nocustomization --nologo --profiles-path "%SMG_DESKTOP_PROFILES_ROOT%" --profile "%SMG_DESKTOP_PROFILE_NAME%" --code "%SMG_LIFECYCLE_SCRIPT%" > "%SMG_LOG%" 2>&1
+          exit /b %errorlevel%
+          '@ | Set-Content -Path $cmd -Encoding ascii
+          $launcher = Start-Process -FilePath $env:ComSpec -ArgumentList '/d /c launch.cmd' -WorkingDirectory $work -PassThru -NoNewWindow
+          $end = (Get-Date).AddMinutes(5)
+          do {
+            Start-Sleep -Seconds 2
+            if (Test-Path $env:SMG_TEST_RESULT) {
+              try { $result = Get-Content $env:SMG_TEST_RESULT -Raw | ConvertFrom-Json -ErrorAction Stop; break } catch {}
+            }
+          } while ((Get-Date) -lt $end)
+          if (-not $result) { if (Test-Path $env:SMG_LOG) { Get-Content $env:SMG_LOG -Tail 150 }; throw 'No completed QGIS Desktop report' }
+          Get-Content $env:SMG_TEST_RESULT
+          if (-not $result.passed -or $result.os -ne 'Windows' -or $result.mode -ne 'desktop QGIS') { throw 'Native Windows validation did not pass' }
+          if ($result.zip_sha256 -ne $env:CANDIDATE_SHA -or -not $result.runtime_import.matches_installed) { throw 'Candidate identity or installed runtime origin invalid' }
+          if ($result.qgis -notlike '3.44.16-*') { throw "Unexpected QGIS version $($result.qgis)" }
+          if ($result.machine -notin @('AMD64','x86_64')) { throw "Unexpected machine $($result.machine)" }
+          if ($result.checks -notcontains 'ten 1.2.5 isolation regression cases' -or $result.checks -notcontains 'section isolation, opt-out, manual override, audit totals and invariant metrics') { throw 'Missing section isolation tests' }
+          $exitDeadline = (Get-Date).AddSeconds(30)
+          while ((Get-Process -Name 'qgis-ltr-bin','qgis-bin','qgis-ltr','qgis' -ErrorAction SilentlyContinue) -and (Get-Date) -lt $exitDeadline) { Start-Sleep -Seconds 1 }
+          if (Get-Process -Name 'qgis-ltr-bin','qgis-bin','qgis-ltr','qgis' -ErrorAction SilentlyContinue) { throw 'QGIS did not close after validation' }
+          Write-Host "Native Windows desktop: $($result.qgis), $($result.machine), $($result.checks.Count) checks passed"
+      - name: Review machine-readable report and logs
+        if: always()
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'smg-win'
+          $report = Join-Path $work 'desktop_result.json'
+          $log = Join-Path $work 'desktop.log'
+          if (Test-Path $report) { Get-Content $report }
+          if (Test-Path $log) { Get-Content $log -Tail 150 }
+      - name: Preserve synthetic validation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-125-x64-evidence
+          path: |
+            ${{ runner.temp }}/smg-win/desktop_result.json
+            ${{ runner.temp }}/smg-win/desktop.log
+          if-no-files-found: warn
+          retention-days: 7
