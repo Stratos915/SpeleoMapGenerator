@@ -19,3 +19,7 @@ Default feed URL stays `https://raw.githubusercontent.com/Stratos915/SpeleoMapGe
 ## Remaining official gate
 
 Upload exact experimental ZIP only after author authorizes official submission, signs into OSGeo ID, and independently checks the official portal scanner and review. Flake8 quality findings, older three.js dependency, QGIS 4/Qt6, minimum-version Windows and real-survey/manual/browser-specific validation remain. See [pre-publication report](PREPUBLICATION_125_2026-12-31.md).
+
+## Live public verification
+
+Source moved to main as a non-forced fast-forward at `7d70b1af0c60892c818f133bb68da6abeb4a4f7a`. The [first post-cutover run 53014493383](https://github.com/Stratos915/SpeleoMapGenerator/actions/runs/53014493383) passed the live main feed byte comparison, anonymous stable Release ZIP check, exact candidate rebuild and all 18 unit checks; only the final report-collection step failed because it expected the desktop JSON intentionally not generated on main. The workflow now collects desktop reports only on the staging branch. No source package or feed changed as a result.

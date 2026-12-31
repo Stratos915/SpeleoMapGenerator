@@ -87,13 +87,13 @@ jobs:
           ' 2>&1 | tee "$RUNNER_TEMP/smg-align/stable.log"
           python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(json.dumps(r,indent=2)); assert r["passed"] is True' "$RUNNER_TEMP/smg-align/stable-result.json"
       - name: Results
-        if: always()
+        if: always() && github.ref_name != 'main'
         run: |
           shopt -s nullglob
           for report in "$RUNNER_TEMP"/smg-align/SMG_test_*/desktop_result.json "$RUNNER_TEMP"/smg-align/stable-result.json; do cat "$report"; echo; done
           for log in "$RUNNER_TEMP"/smg-align/SMG_test_*/desktop.log; do tail -80 "$log"; done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+        if: always() && github.ref_name != 'main'
         with:
           name: source-alignment-125
           path: |
