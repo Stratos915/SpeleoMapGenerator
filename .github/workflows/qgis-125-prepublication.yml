@@ -5,6 +5,7 @@ on:
       - develop/1.2.5-section-isolation
     paths:
       - '.github/workflows/qgis-125-prepublication.yml'
+      - 'tests/test_runtime_dependencies.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,6 +48,26 @@ jobs:
           assert report["bandit_errors"]==0 and status["detect-secrets"]=="0"
           assert status["bandit"] in ("0","1") and status["flake8"] in ("0","1")
           assert report["secret_candidates"]==0 and not any(v["issue_severity"] in ("HIGH","MEDIUM") for v in b["results"])
+          PY
+      - name: Query OSV for the recorded runtime dependencies
+        run: |
+          python3 - <<'PY'
+          import json,os,pathlib,urllib.request
+          versions=[("PyPI","numpy",v) for v in ("2.2.4","2.5.2","2.5.4")]+[("PyPI","scipy",v) for v in ("1.15.3","1.18.0","1.18.1")]+[("npm","three","0.147.0")]
+          rows=[]
+          for ecosystem,name,version in versions:
+              row={"ecosystem":ecosystem,"name":name,"version":version}
+              try:
+                  body=json.dumps({"package":{"ecosystem":ecosystem,"name":name},"version":version}).encode()
+                  req=urllib.request.Request("https://api.osv.dev/v1/query",data=body,headers={"Content-Type":"application/json"})
+                  with urllib.request.urlopen(req,timeout=20) as res: data=json.load(res)
+                  row["advisories"]=[{"id":v["id"],"aliases":v.get("aliases",[]),"summary":v.get("summary","")} for v in data.get("vulns",[])]
+              except Exception as exc:
+                  row["error"]=type(exc).__name__
+              rows.append(row)
+          report={"scope":"Runtime version advisory lookups, not an audit of every transitive/platform dependency","results":rows}
+          print(json.dumps(report,indent=2))
+          (pathlib.Path(os.environ["RUNNER_TEMP"])/"formal"/"osv.json").write_text(json.dumps(report,indent=2)+"\n")
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
