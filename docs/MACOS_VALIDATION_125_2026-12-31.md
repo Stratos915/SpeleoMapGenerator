@@ -15,3 +15,5 @@
 ## Remaining
 
 The author reports that Windows collaudo has been performed; request that exact 1.2.5 Windows desktop_result.json to document its machine, QGIS version, actual checks and SHA-256. Previous 1.2.4 evidence is not substituted. These Mac tests are genuine hosted desktop runtime tests, not tests on the author's own computer; manual visual verification, real-survey checks on the target OS and browser WebGL remain separate. Formal security/lint rescans and official QGIS repository submission/approval remain pending. Only tests and documentation were added; stable 1.1 and main, and the 1.2.5 plugin itself remain unchanged. No merge or publication.
+
+**Subsequent validation (2026-12-31):** [Native hosted Windows x64 desktop validation](WINDOWS_VALIDATION_125_2026-12-31.md) independently passed 51/51 on the same candidate; the author's own report remains unacquired.
