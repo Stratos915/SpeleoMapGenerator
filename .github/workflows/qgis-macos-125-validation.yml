@@ -1,0 +1,114 @@
+name: QGIS macOS desktop validation (candidate 1.2.5)
+on:
+  push:
+    branches:
+      - develop/1.2.5-section-isolation
+    paths:
+      - '.github/workflows/qgis-macos-125-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CANDIDATE_SHA: f28275c40d7635ca148ab386b6fcc57c982f256ee89bc3506d92655cbd01ae8f
+jobs:
+  exact-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and verify the previously tested exact ZIP
+        shell: bash
+        run: |
+          python3 scripts/build_candidate.py "$RUNNER_TEMP/candidate.zip"
+          printf '%s  %s\n' "$CANDIDATE_SHA" "$RUNNER_TEMP/candidate.zip" | sha256sum --check
+          python3 -m unittest discover -s tests -p test_desktop_profile_guard.py -v
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: exact-candidate-125
+          path: ${{ runner.temp }}/candidate.zip
+          retention-days: 7
+          if-no-files-found: error
+  desktop:
+    needs: exact-candidate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            architecture: arm64
+          - runner: macos-15-intel
+            architecture: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: exact-candidate-125
+          path: ${{ runner.temp }}/smg-macos
+      - name: Verify unchanged candidate and runner architecture
+        shell: bash
+        run: |
+          sw_vers
+          uname -m
+          test "$(uname -m)" = "${{ matrix.architecture }}"
+          printf '%s  %s\n' "$CANDIDATE_SHA" "$RUNNER_TEMP/smg-macos/candidate.zip" | shasum -a 256 -c
+      - name: Install official QGIS 3.x LTR app via checksum-checked Homebrew cask
+        shell: bash
+        timeout-minutes: 12
+        run: |
+          brew install --cask qgis@ltr
+          brew info --cask qgis@ltr
+          app="/Applications/QGIS-LTR.app"
+          test -d "$app/Contents"
+          executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          bin="$app/Contents/MacOS/$executable"
+          test -x "$bin"
+          file "$bin"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"
+          printf 'QGIS_BIN=%s\n' "$bin" >> "$GITHUB_ENV"
+      - name: Run actual macOS QGIS desktop native ZIP installer and tests
+        shell: bash
+        timeout-minutes: 6
+        run: |
+          work="$RUNNER_TEMP/smg-macos"
+          mkdir "$work/run"
+          cd "$work/run"
+          # No ordinary user profile or private survey is used; launch the
+          # actual application, not the offscreen PyQGIS menu fixture.
+          unset QT_QPA_PLATFORM
+          bash "$GITHUB_WORKSPACE/scripts/run_desktop_validation.sh" "$QGIS_BIN" "$work/candidate.zip" "$CANDIDATE_SHA" "$work"
+          python3 - <<'PY'
+          import json, os, pathlib
+          root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "smg-macos"
+          reports = list(root.glob("SMG_test_*/desktop_result.json"))
+          assert len(reports) == 1, reports
+          r = json.loads(reports[0].read_text())
+          assert r["passed"] and r["os"] == "Darwin" and r["mode"] == "desktop QGIS", r
+          assert r["zip_sha256"] == os.environ["CANDIDATE_SHA"] and r["runtime_import"]["matches_installed"], r
+          assert r["qgis"].startswith("3.") and int(r["qgis"].split(".")[1]) >= 40, r
+          assert "ten 1.2.5 isolation regression cases" in r["checks"], r
+          assert "section isolation, opt-out, manual override, audit totals and invariant metrics" in r["checks"], r
+          print("Actual macOS desktop runtime:", r["qgis"], r["machine"], len(r["checks"]), "checks")
+          PY
+      - name: Review machine-readable report and log
+        if: always()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for report in "$RUNNER_TEMP"/smg-macos/SMG_test_*/desktop_result.json; do cat "$report"; echo; done
+          for log in "$RUNNER_TEMP"/smg-macos/SMG_test_*/desktop.log; do tail -100 "$log"; done
+      - name: Preserve synthetic validation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: macos-125-${{ matrix.architecture }}-evidence
+          path: |
+            ${{ runner.temp }}/smg-macos/SMG_test_*/desktop_result.json
+            ${{ runner.temp }}/smg-macos/SMG_test_*/desktop.log
+          if-no-files-found: warn
+          retention-days: 7

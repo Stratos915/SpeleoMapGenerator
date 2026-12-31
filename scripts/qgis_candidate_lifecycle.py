@@ -62,6 +62,7 @@ def check(condition, message):
 
 def open_modal(action, expected_class, expected_tab=None, expected_button=None):
     observed = []
+    filter_checks = []
 
     def dismiss():
         dialogs = [w for w in QApplication.topLevelWidgets()
@@ -78,6 +79,16 @@ def open_modal(action, expected_class, expected_tab=None, expected_button=None):
                         observed.append(False)
                     else:
                         observed.append(dialog.windowTitle())
+                if EXPECTED_VERSION == "1.2.5" and expected_class == "SpeleoMapDialog":
+                    widget = getattr(dialog, "section_filter", None)
+                    if widget is None:
+                        filter_checks.append(False)
+                    else:
+                        enabled = widget.isChecked()
+                        widget.setChecked(False)
+                        disabled = not widget.isChecked()
+                        widget.setChecked(True)
+                        filter_checks.append(enabled and disabled and widget.isChecked())
                 dialog.reject()
                 return
         if QApplication.activeModalWidget() is not None:
@@ -86,6 +97,8 @@ def open_modal(action, expected_class, expected_tab=None, expected_button=None):
     QTimer.singleShot(250, dismiss)
     action.trigger()
     check(bool(observed) and isinstance(observed[0], str), f"{expected_class} opened with online consent off")
+    if EXPECTED_VERSION == "1.2.5" and expected_class == "SpeleoMapDialog":
+        check(filter_checks == [True], "automatic section filter defaults on and can be disabled")
     return observed[0]
 
 
@@ -152,7 +165,10 @@ def run():
     plugin = qutils.plugins[NAME]
     import SpeleoMapGenerator
     from SpeleoMapGenerator.smg_version import VERSION
-    check(Path(SpeleoMapGenerator.__file__).resolve().is_relative_to(install_dir),
+    actual_runtime = Path(SpeleoMapGenerator.__file__).resolve()
+    expected_runtime = (install_dir / "__init__.py").resolve()
+    report["runtime_import"] = {"matches_installed": actual_runtime == expected_runtime}
+    check(actual_runtime == expected_runtime,
           "runtime imports installed plugin, not source checkout")
     check(VERSION == EXPECTED_VERSION, "runtime version " + EXPECTED_VERSION)
     check(plugin.action_lang is not None, "language selector action exists")
@@ -204,6 +220,8 @@ def run():
     open_modal(restarted.action, "SpeleoMapDialog", expected_tab="Rilievo")
     if os.environ.get("SMG_SYNTHETIC_OUTPUT_DIR"):
         run_synthetic()
+        if EXPECTED_VERSION == "1.2.5":
+            run_section_selection_checks(install_dir)
     check(qutils.unloadPlugin(NAME), "second unload succeeded")
     if PROFILE:
         check(len(qutils.iface.menu.actions()) == 0, "no actions after second unload")
@@ -273,6 +291,33 @@ def run_synthetic():
     }
     project.clear()
     project.setDirty(False)
+
+
+def run_section_selection_checks(install_dir):
+    """Exercise 1.2.5-specific tests on the installed package in real QGIS."""
+    import unittest
+    from qgis.core import QgsProject
+    tests = SCRIPT_PATH.parent.parent / "tests"
+    previous_path = sys.path[:]
+    try:
+        sys.path.insert(0, str(tests))
+        import test_section_selection as unit
+        import run_qgis_sections_smoke as smoke
+    finally:
+        sys.path[:] = previous_path
+    engine = sys.modules[smoke.generate.__module__]
+    check(Path(engine.__file__).resolve().parent == install_dir.resolve(),
+          "section smoke test uses installed candidate engine")
+    suite = unittest.defaultTestLoader.loadTestsFromModule(unit)
+    summary = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(suite)
+    check(summary.wasSuccessful() and summary.testsRun == 10,
+          "ten 1.2.5 isolation regression cases")
+    folder = Path(os.environ["SMG_SYNTHETIC_OUTPUT_DIR"]) / "section_selection"
+    folder.mkdir()
+    smoke.run(folder)
+    check(True, "section isolation, opt-out, manual override, audit totals and invariant metrics")
+    QgsProject.instance().clear()
+    QgsProject.instance().setDirty(False)
 
 
 def finish():

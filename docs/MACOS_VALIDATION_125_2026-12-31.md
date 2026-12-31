@@ -1,0 +1,5 @@
+# Native macOS validation plan — candidate 1.2.5 (2026-12-31)
+
+The author reports completing the Windows test; exact Windows report (JSON, QGIS/runtime version and SHA-256) has not yet been received for independent verification. Do not copy previous 1.2.4 passes as 1.2.5 evidence.
+
+A dedicated GitHub Actions workflow runs the exact 1.2.5 archive on standard hosted macOS ARM and Intel runners, with QGIS 3.x LTR installed by the checksum-checked Homebrew cask, a disposable QGIS profile, native ZIP installer, actual application UI, bilingual controls, ten section isolation regression cases and the new synthetic end-to-end section smoke test. The candidate ZIP SHA-256 must equal `f28275c40d7635ca148ab386b6fcc57c982f256ee89bc3506d92655cbd01ae8f`. The plugin code and original user survey remain untouched. Only synthetic tests are run. Results are pending until both the actual report and workflow jobs are inspected. A Mac runner startup/install failure is not a successful collaudo nor proof of a plugin defect. WebGL interactive checks and a physical user Mac are outside this automated test. No merge or release.
