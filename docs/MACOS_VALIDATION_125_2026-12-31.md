@@ -1,5 +1,17 @@
-# Native macOS validation plan — candidate 1.2.5 (2026-12-31)
+# Native macOS validation — candidate 1.2.5 (2026-12-31)
 
-The author reports completing the Windows test; exact Windows report (JSON, QGIS/runtime version and SHA-256) has not yet been received for independent verification. Do not copy previous 1.2.4 passes as 1.2.5 evidence.
+**PASS** on both Apple Silicon (arm64) and Intel (x86_64). QGIS Desktop **3.44.16-Solothurn** on hosted macOS 15, with the exact candidate ZIP SHA-256 `f28275c40d7635ca148ab386b6fcc57c982f256ee89bc3506d92655cbd01ae8f`. No plugin runtime source changed; the 40 candidate files were checked against the Git tree by blob hashes and the exact ZIP was rebuilt on the workflow's Ubuntu job, with a matching SHA-256.
 
-A dedicated GitHub Actions workflow runs the exact 1.2.5 archive on standard hosted macOS ARM and Intel runners, with QGIS 3.x LTR installed by the checksum-checked Homebrew cask, a disposable QGIS profile, native ZIP installer, actual application UI, bilingual controls, ten section isolation regression cases and the new synthetic end-to-end section smoke test. The candidate ZIP SHA-256 must equal `f28275c40d7635ca148ab386b6fcc57c982f256ee89bc3506d92655cbd01ae8f`. The plugin code and original user survey remain untouched. Only synthetic tests are run. Results are pending until both the actual report and workflow jobs are inspected. A Mac runner startup/install failure is not a successful collaudo nor proof of a plugin defect. WebGL interactive checks and a physical user Mac are outside this automated test. No merge or release.
+## Evidence
+
+- [Successful workflow run 52914720132](https://github.com/Stratos915/SpeleoMapGenerator/actions/runs/52914720132), commit `4f8f1eb7c7fb5829868d6c0704738bf243076f60`.
+- Apple Silicon job 163820387251, native machine reported `arm64`, [archived report](MACOS_RESULT_125_ARM64_2026-12-31.json): **51/51 checks**, passed. [Job](https://github.com/Stratos915/SpeleoMapGenerator/actions/runs/52914720132/job/163820387251).
+- Intel job 163820387260, native machine reported `x86_64`, [archived report](MACOS_RESULT_125_INTEL_2026-12-31.json): **51/51 checks**, passed. [Job](https://github.com/Stratos915/SpeleoMapGenerator/actions/runs/52914720132/job/163820387260).
+- Both reports record NumPy 2.5.2 and SciPy 1.18.0, installed module origin verified, exact ZIP byte match, native QGIS ZIP installer, actual application UI, isolated profile, Italian/English lifecycle, and section checkbox enabled by default and reversible. Both ran ten 1.2.5 section regression cases plus live automatic isolation, opt-out, manual override, audit totals and preserved metrics.
+- Identical synthetic results: 16,974 points, plan axis 10.30 m, observed depth 2.04 m, five sections, four PDF sheets, three editable DXFs, 26 valid project layers, no WMS and HTML with embedded points; structured warnings empty. The interactive WebGL browser behavior was not tested.
+- Non-blocking QGIS/Qt log warnings: font alias/Open Sans, null QAction and window position. GitHub Actions also emitted Node runtime deprecation warnings. Neither job failed.
+- Separate local Linux PyQGIS/Qt fixture re-run of the expanded checks against the recovered exact library ZIP: **55/55**, QGIS 3.40.6, including the ten selection regressions and integration. This is supplementary, not native Mac evidence.
+
+## Remaining
+
+The author reports that Windows collaudo has been performed; request that exact 1.2.5 Windows desktop_result.json to document its machine, QGIS version, actual checks and SHA-256. Previous 1.2.4 evidence is not substituted. These Mac tests are genuine hosted desktop runtime tests, not tests on the author's own computer; manual visual verification, real-survey checks on the target OS and browser WebGL remain separate. Formal security/lint rescans and official QGIS repository submission/approval remain pending. Only tests and documentation were added; stable 1.1 and main, and the 1.2.5 plugin itself remain unchanged. No merge or publication.
